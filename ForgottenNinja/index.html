@@ -132,6 +132,18 @@
     }
     .score-rank { color: var(--amber); font-weight: 800; margin-right: 8px; }
     .score-pts { color: var(--cyan); font-weight: 700; }
+    .score-tag { color: var(--accent); font-size: 9px; margin-left: 4px; }
+    .net-badge {
+      font-size: 9px;
+      padding: 2px 6px;
+      border: 1px solid var(--muted);
+      color: var(--muted);
+      letter-spacing: 0.08em;
+    }
+    .net-badge.online {
+      border-color: var(--green);
+      color: var(--green);
+    }
 
     /* Center Cabinet */
     #cabinet {
@@ -518,7 +530,13 @@
           <div class="hud-val" id="hud-stage">1</div>
         </div>
       </div>
-      <div class="panel-title"><span>TOP 10 SCORES</span></div>
+      <div class="panel-title">
+        <span>TOP 10 SCORES</span>
+        <span style="display:flex;align-items:center;gap:5px;">
+          <span id="net-status" class="net-badge">SYNC...</span>
+          <button id="btn-refresh-scores" title="Refresh Global Leaderboard" style="padding:1px 6px;font-size:10px;">&#8635;</button>
+        </span>
+      </div>
       <ul class="score-list" id="scoreboard">
         <li><span>NO SCORES YET</span><span class="score-pts">0</span></li>
       </ul>

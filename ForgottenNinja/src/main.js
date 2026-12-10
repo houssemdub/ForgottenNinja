@@ -7,7 +7,7 @@ import { registerSubroutines } from "./cpu/recompiled.js";
 import { liftRom } from "./cpu/lifter.js";
 import { applyRebrand } from "./rebrand/rebrand.js";
 import { Cheats } from "./cheats/cheats.js";
-import { cacheRom, loadCachedRom, clearCachedRom, getPlayerName, setPlayerName, getScoreboard, recordScore, getSavedKeybindings, saveKeybindings, getSavedLayout } from "./storage/storage.js";
+import { cacheRom, loadCachedRom, clearCachedRom, getPlayerName, setPlayerName, getScoreboard, recordScore, fetchGlobalScores, getSavedKeybindings, saveKeybindings, getSavedLayout } from "./storage/storage.js";
 
 let ppu = null;
 const apu = new APU();
@@ -21,6 +21,7 @@ let frames = 0;
 let lastFpsTime = performance.now();
 let saveSlot = null;
 let lastRecordedScore = 0;
+let sessionCheated = false;
 
 // Restore saved keybindings
 const savedLayout = getSavedLayout();
@@ -59,7 +60,19 @@ function setCartStatus(ready) {
   }
 }
 
-function renderScoreboard(list) {
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function setNetBadge(online) {
+  const el = document.getElementById("net-status");
+  if (!el) return;
+  el.textContent = online ? "GLOBAL" : "LOCAL";
+  el.classList.toggle("online", !!online);
+}
+
+function renderScoreboard(list, online) {
+  if (online !== undefined) setNetBadge(online);
   const ul = document.getElementById("scoreboard");
   if (!ul) return;
   const rows = list || getScoreboard();
@@ -68,8 +81,17 @@ function renderScoreboard(list) {
     return;
   }
   ul.innerHTML = rows
-    .map((r, i) => `<li class="${r.name === playerName ? "me" : ""}"><span><span class="score-rank">#${i + 1}</span>${r.name}</span><span class="score-pts">${r.score}</span></li>`)
+    .map((r, i) => {
+      const safeName = escapeHtml(r.name);
+      const tag = r.cheated ? `<span class="score-tag" title="Cheats used">[C]</span>` : "";
+      return `<li class="${r.name === playerName ? "me" : ""}"><span><span class="score-rank">#${i + 1}</span>${safeName}${tag}</span><span class="score-pts">${Number(r.score) || 0}</span></li>`;
+    })
     .join("");
+}
+
+async function refreshGlobalLeaderboard() {
+  const { online, scores } = await fetchGlobalScores();
+  renderScoreboard(scores, online);
 }
 
 function bootRom(prg, chr, usePrecompiled) {
@@ -211,15 +233,23 @@ document.getElementById("btn-layout")?.addEventListener("click", () => {
 renderKeyList();
 
 // Cheats UI
+function isAnyCheatOn() {
+  return Boolean(cheats.godMode || cheats.infiniteLives || cheats.maxSuit);
+}
+
 function updateHudNow() {
   if (!romLoaded || !cpu || !ppu) return;
+  if (isAnyCheatOn() && cpu.ram[0x2D] > 0) sessionCheated = true;
   const hud = cheats.readHud(cpu, ppu);
   document.getElementById("hud-score").textContent = hud.score;
   document.getElementById("hud-lives").textContent = hud.lives;
   document.getElementById("hud-stage").textContent = hud.stage;
   if (hud.score > lastRecordedScore && playerName) {
     lastRecordedScore = hud.score;
-    renderScoreboard(recordScore(playerName, hud.score, hud.stage));
+    const optimistic = recordScore(playerName, hud.score, hud.stage, sessionCheated, (remoteScores, online) => {
+      renderScoreboard(remoteScores, online);
+    });
+    renderScoreboard(optimistic);
   }
 }
 
@@ -227,6 +257,7 @@ function bindCheat(id, prop, label, onToggle) {
   const el = document.getElementById(id);
   el?.addEventListener("click", () => {
     const next = !cheats[prop];
+    if (next) sessionCheated = true;
     if (onToggle) onToggle(next);
     else cheats[prop] = next;
     if (cpu) cheats.apply(cpu);
@@ -242,10 +273,16 @@ bindCheat("cheat-suit", "maxSuit", "MAX SUIT", (next) => cheats.setMaxSuit(next,
 
 document.getElementById("cheat-scroll")?.addEventListener("click", () => {
   if (cheats.castScrollBomb(cpu)) {
+    sessionCheated = true;
     showToast("SCROLL MAGIC CAST!");
   } else {
     showToast("START GAME FIRST");
   }
+});
+
+document.getElementById("btn-refresh-scores")?.addEventListener("click", () => {
+  refreshGlobalLeaderboard();
+  showToast("LEADERBOARD SYNCED");
 });
 
 // ROM Insert / File Picker / Global Drag & Drop
@@ -316,6 +353,8 @@ function resetGame() {
   if (!romLoaded) { showToast("INSERT .NES FIRST"); return; }
   ppu.reset();
   cpu.reset();
+  lastRecordedScore = 0;
+  sessionCheated = isAnyCheatOn();
   showToast("SYSTEM RESET");
 }
 
@@ -349,6 +388,12 @@ function loadState() {
 }
 
 initBoot();
+refreshGlobalLeaderboard();
+setInterval(() => {
+  if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+    refreshGlobalLeaderboard();
+  }
+}, 15000);
 input.attach();
 
 const unlockAudio = () => {

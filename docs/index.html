@@ -132,6 +132,18 @@
     }
     .score-rank { color: var(--amber); font-weight: 800; margin-right: 8px; }
     .score-pts { color: var(--cyan); font-weight: 700; }
+    .score-tag { color: var(--accent); font-size: 9px; margin-left: 4px; }
+    .net-badge {
+      font-size: 9px;
+      padding: 2px 6px;
+      border: 1px solid var(--muted);
+      color: var(--muted);
+      letter-spacing: 0.08em;
+    }
+    .net-badge.online {
+      border-color: var(--green);
+      color: var(--green);
+    }
 
     /* Center Cabinet */
     #cabinet {
@@ -518,7 +530,13 @@
           <div class="hud-val" id="hud-stage">1</div>
         </div>
       </div>
-      <div class="panel-title"><span>TOP 10 SCORES</span></div>
+      <div class="panel-title">
+        <span>TOP 10 SCORES</span>
+        <span style="display:flex;align-items:center;gap:5px;">
+          <span id="net-status" class="net-badge">SYNC...</span>
+          <button id="btn-refresh-scores" title="Refresh Global Leaderboard" style="padding:1px 6px;font-size:10px;">&#8635;</button>
+        </span>
+      </div>
       <ul class="score-list" id="scoreboard">
         <li><span>NO SCORES YET</span><span class="score-pts">0</span></li>
       </ul>
@@ -2042,7 +2060,13 @@ class Cheats {
 
 
 // === src/storage/storage.js ===
-// Persistent Storage Cache (IndexedDB for ROM + localStorage for Name, Scoreboard, Keybindings)
+// Persistent Storage Cache & Global Supabase Leaderboard Sync
+// - IndexedDB: caches user's .nes ROM locally
+// - Supabase REST API: global Top 10 multiplayer scoreboard (zero external SDK, offline fallback)
+// - localStorage: player name, keybindings, and offline scoreboard cache
+
+const SUPABASE_URL = "https://xiixeznkfzhntwdaxosz.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_qIOgK3V7fx4WBv-VnWHcJg_bySkrX4X";
 
 const DB_NAME = "ForgottenNinjaDB";
 const STORE_NAME = "roms";
@@ -2050,6 +2074,12 @@ const KEY_NAME = "fn_player_name";
 const KEY_SCORES = "fn_scoreboard";
 const KEY_KEYS = "fn_keybindings";
 const KEY_LAYOUT = "fn_layout";
+
+const SB_HEADERS = {
+  apikey: SUPABASE_ANON_KEY,
+  Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+  "Content-Type": "application/json",
+};
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -2101,21 +2131,86 @@ function getScoreboard() {
     return raw ? JSON.parse(raw) : [];
   } catch { return []; }
 }
-function recordScore(name, score, stage) {
-  if (!name || score <= 0) return getScoreboard();
+
+function saveLocalScoreboard(list) {
+  try { localStorage.setItem(KEY_SCORES, JSON.stringify(list.slice(0, 10))); } catch { /* ignore */ }
+}
+async function fetchGlobalScores() {
+  if (typeof fetch !== "function") {
+    return { online: false, scores: getScoreboard() };
+  }
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/scores?select=name,score,stage,cheated&order=score.desc,updated_at.asc&limit=10`,
+      { headers: SB_HEADERS }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const scores = await res.json();
+    if (Array.isArray(scores)) {
+      saveLocalScoreboard(scores);
+      return { online: true, scores };
+    }
+  } catch {
+    // Offline or blocked: fall back to cached scoreboard
+  }
+  return { online: false, scores: getScoreboard() };
+}
+
+let pendingSubmit = null;
+let submitTimer = null;
+
+async function flushPendingSubmit() {
+  if (!pendingSubmit || typeof fetch !== "function") return;
+  const payload = pendingSubmit;
+  pendingSubmit = null;
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/submit_score`, {
+      method: "POST",
+      headers: SB_HEADERS,
+      body: JSON.stringify({
+        p_name: payload.name,
+        p_score: payload.score,
+        p_stage: payload.stage,
+        p_cheated: payload.cheated,
+      }),
+    });
+    if (!res.ok) return;
+    const scores = await res.json();
+    if (Array.isArray(scores)) {
+      saveLocalScoreboard(scores);
+      if (payload.onUpdate) payload.onUpdate(scores, true);
+    }
+  } catch {
+    // Offline fallback already saved locally
+  }
+}
+function recordScore(name, score, stage, cheated = false, onUpdate = null) {
+  const cleanName = (name || "").trim().slice(0, 12).toUpperCase();
+  if (!cleanName || score <= 0) return getScoreboard();
+
+  // Optimistic local update
   const list = getScoreboard();
-  const existing = list.find((e) => e.name === name);
+  const existing = list.find((e) => e.name === cleanName);
   if (existing) {
     if (score > existing.score) {
       existing.score = score;
       existing.stage = stage;
+      existing.cheated = Boolean(existing.cheated || cheated);
     }
   } else {
-    list.push({ name, score, stage });
+    list.push({ name: cleanName, score, stage, cheated: Boolean(cheated) });
   }
   list.sort((a, b) => b.score - a.score);
   const top = list.slice(0, 10);
-  try { localStorage.setItem(KEY_SCORES, JSON.stringify(top)); } catch { /* ignore */ }
+  saveLocalScoreboard(top);
+
+  // Debounced global Supabase sync (1.2s)
+  if (!pendingSubmit || score >= pendingSubmit.score) {
+    pendingSubmit = { name: cleanName, score, stage, cheated: Boolean(cheated), onUpdate };
+  }
+  clearTimeout(submitTimer);
+  submitTimer = setTimeout(flushPendingSubmit, 1200);
+
   return top;
 }
 function getSavedKeybindings() {
@@ -2158,6 +2253,7 @@ let frames = 0;
 let lastFpsTime = performance.now();
 let saveSlot = null;
 let lastRecordedScore = 0;
+let sessionCheated = false;
 
 // Restore saved keybindings
 const savedLayout = getSavedLayout();
@@ -2196,7 +2292,19 @@ function setCartStatus(ready) {
   }
 }
 
-function renderScoreboard(list) {
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function setNetBadge(online) {
+  const el = document.getElementById("net-status");
+  if (!el) return;
+  el.textContent = online ? "GLOBAL" : "LOCAL";
+  el.classList.toggle("online", !!online);
+}
+
+function renderScoreboard(list, online) {
+  if (online !== undefined) setNetBadge(online);
   const ul = document.getElementById("scoreboard");
   if (!ul) return;
   const rows = list || getScoreboard();
@@ -2205,8 +2313,17 @@ function renderScoreboard(list) {
     return;
   }
   ul.innerHTML = rows
-    .map((r, i) => `<li class="${r.name === playerName ? "me" : ""}"><span><span class="score-rank">#${i + 1}</span>${r.name}</span><span class="score-pts">${r.score}</span></li>`)
+    .map((r, i) => {
+      const safeName = escapeHtml(r.name);
+      const tag = r.cheated ? `<span class="score-tag" title="Cheats used">[C]</span>` : "";
+      return `<li class="${r.name === playerName ? "me" : ""}"><span><span class="score-rank">#${i + 1}</span>${safeName}${tag}</span><span class="score-pts">${Number(r.score) || 0}</span></li>`;
+    })
     .join("");
+}
+
+async function refreshGlobalLeaderboard() {
+  const { online, scores } = await fetchGlobalScores();
+  renderScoreboard(scores, online);
 }
 
 function bootRom(prg, chr, usePrecompiled) {
@@ -2348,15 +2465,23 @@ document.getElementById("btn-layout")?.addEventListener("click", () => {
 renderKeyList();
 
 // Cheats UI
+function isAnyCheatOn() {
+  return Boolean(cheats.godMode || cheats.infiniteLives || cheats.maxSuit);
+}
+
 function updateHudNow() {
   if (!romLoaded || !cpu || !ppu) return;
+  if (isAnyCheatOn() && cpu.ram[0x2D] > 0) sessionCheated = true;
   const hud = cheats.readHud(cpu, ppu);
   document.getElementById("hud-score").textContent = hud.score;
   document.getElementById("hud-lives").textContent = hud.lives;
   document.getElementById("hud-stage").textContent = hud.stage;
   if (hud.score > lastRecordedScore && playerName) {
     lastRecordedScore = hud.score;
-    renderScoreboard(recordScore(playerName, hud.score, hud.stage));
+    const optimistic = recordScore(playerName, hud.score, hud.stage, sessionCheated, (remoteScores, online) => {
+      renderScoreboard(remoteScores, online);
+    });
+    renderScoreboard(optimistic);
   }
 }
 
@@ -2364,6 +2489,7 @@ function bindCheat(id, prop, label, onToggle) {
   const el = document.getElementById(id);
   el?.addEventListener("click", () => {
     const next = !cheats[prop];
+    if (next) sessionCheated = true;
     if (onToggle) onToggle(next);
     else cheats[prop] = next;
     if (cpu) cheats.apply(cpu);
@@ -2379,10 +2505,16 @@ bindCheat("cheat-suit", "maxSuit", "MAX SUIT", (next) => cheats.setMaxSuit(next,
 
 document.getElementById("cheat-scroll")?.addEventListener("click", () => {
   if (cheats.castScrollBomb(cpu)) {
+    sessionCheated = true;
     showToast("SCROLL MAGIC CAST!");
   } else {
     showToast("START GAME FIRST");
   }
+});
+
+document.getElementById("btn-refresh-scores")?.addEventListener("click", () => {
+  refreshGlobalLeaderboard();
+  showToast("LEADERBOARD SYNCED");
 });
 
 // ROM Insert / File Picker / Global Drag & Drop
@@ -2453,6 +2585,8 @@ function resetGame() {
   if (!romLoaded) { showToast("INSERT .NES FIRST"); return; }
   ppu.reset();
   cpu.reset();
+  lastRecordedScore = 0;
+  sessionCheated = isAnyCheatOn();
   showToast("SYSTEM RESET");
 }
 
@@ -2486,6 +2620,12 @@ function loadState() {
 }
 
 initBoot();
+refreshGlobalLeaderboard();
+setInterval(() => {
+  if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+    refreshGlobalLeaderboard();
+  }
+}, 15000);
 input.attach();
 
 const unlockAudio = () => {
