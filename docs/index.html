@@ -118,8 +118,8 @@
     }
     .score-list li {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
+      flex-direction: column;
+      gap: 3px;
       padding: 6px 8px;
       background: var(--panel-inner);
       border: 1px solid #1a2438;
@@ -130,9 +130,24 @@
       background: rgba(244, 63, 94, 0.1);
       color: #fff;
     }
-    .score-rank { color: var(--amber); font-weight: 800; margin-right: 8px; }
+    .score-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+    }
+    .score-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      font-size: 9.5px;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+    }
+    .score-rank { color: var(--amber); font-weight: 800; margin-right: 7px; }
     .score-pts { color: var(--cyan); font-weight: 700; }
-    .score-tag { color: var(--accent); font-size: 9px; margin-left: 4px; }
+    .hud-label.unranked { color: var(--accent); }
     .net-badge {
       font-size: 9px;
       padding: 2px 6px;
@@ -518,7 +533,7 @@
           <div class="hud-val" id="hud-name">KAGE</div>
         </div>
         <div class="hud-box">
-          <div class="hud-label">SCORE</div>
+          <div class="hud-label" id="hud-score-label">SCORE</div>
           <div class="hud-val" id="hud-score">0</div>
         </div>
         <div class="hud-box">
@@ -2061,8 +2076,9 @@ class Cheats {
 
 // === src/storage/storage.js ===
 // Persistent Storage Cache & Two-Way Offline-to-Global Supabase Leaderboard Sync
-// - Automatically recovers pre-existing localStorage scores & offline runs to Supabase on boot/reconnect
-// - Never overwrites higher local/offline scores before syncing them globally
+// - Strictly excludes cheated runs from both local and global scoreboards
+// - Tracks and displays score date & time (updated_at ISO 8601)
+// - Auto-recovers clean offline localStorage scores to Supabase on boot/reconnect
 
 const SUPABASE_URL = "https://xiixeznkfzhntwdaxosz.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_qIOgK3V7fx4WBv-VnWHcJg_bySkrX4X";
@@ -2139,33 +2155,33 @@ function readJsonList(key) {
 function writeJsonList(key, list) {
   try { localStorage.setItem(key, JSON.stringify(list)); } catch { /* ignore */ }
 }
-function getScoreboard() {
-  return readJsonList(KEY_SCORES);
-}
 
-// Merge multiple score arrays keeping highest score per normalized player name
+// Merge score arrays, strictly dropping any cheated entries and keeping highest score per player
 function mergeScores(...lists) {
   const map = new Map();
   for (const list of lists) {
     if (!Array.isArray(list)) continue;
     for (const item of list) {
-      if (!item || !item.name) continue;
+      if (!item || !item.name || item.cheated) continue;
       const name = String(item.name).trim().slice(0, 12).toUpperCase();
       const score = Number(item.score) || 0;
       const stage = Math.max(1, Number(item.stage) || 1);
-      const cheated = Boolean(item.cheated);
+      const updated_at = item.updated_at || null;
       if (!name || score <= 0) continue;
       const prev = map.get(name);
       if (!prev || score > prev.score) {
-        map.set(name, { name, score, stage, cheated: prev ? (prev.cheated || cheated) : cheated });
-      } else if (prev && cheated && !prev.cheated && score === prev.score) {
-        prev.cheated = true;
+        map.set(name, { name, score, stage, updated_at: updated_at || prev?.updated_at || null });
+      } else if (prev && score === prev.score && updated_at && !prev.updated_at) {
+        prev.updated_at = updated_at;
       }
     }
   }
   return Array.from(map.values())
     .sort((a, b) => b.score - a.score)
     .slice(0, 10);
+}
+function getScoreboard() {
+  return mergeScores(readJsonList(KEY_SCORES));
 }
 
 function queueUnsyncedScore(entry) {
@@ -2181,7 +2197,7 @@ async function postScoreRpc(entry) {
       p_name: entry.name,
       p_score: entry.score,
       p_stage: entry.stage || 1,
-      p_cheated: Boolean(entry.cheated),
+      p_cheated: false,
     }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -2192,7 +2208,7 @@ async function postScoreRpc(entry) {
 let syncingOffline = false;
 async function fetchGlobalScores() {
   const localBoard = getScoreboard();
-  const unsynced = readJsonList(KEY_UNSYNCED);
+  const unsynced = mergeScores(readJsonList(KEY_UNSYNCED));
   const localCandidates = mergeScores(localBoard, unsynced);
 
   if (typeof fetch !== "function") {
@@ -2201,14 +2217,14 @@ async function fetchGlobalScores() {
 
   try {
     const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/scores?select=name,score,stage,cheated&order=score.desc,updated_at.asc&limit=10`,
+      `${SUPABASE_URL}/rest/v1/scores?select=name,score,stage,updated_at&cheated=eq.false&order=score.desc,updated_at.asc&limit=10`,
       { headers: SB_HEADERS }
     );
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     let remoteScores = await res.json();
     if (!Array.isArray(remoteScores)) remoteScores = [];
 
-    // Recover any offline / pre-existing localStorage scores not yet on Supabase (or higher than remote)
+    // Recover clean offline / pre-existing localStorage scores not yet on Supabase
     if (!syncingOffline && localCandidates.length > 0) {
       syncingOffline = true;
       try {
@@ -2255,8 +2271,7 @@ async function flushPendingSubmit() {
   try {
     const remoteScores = await postScoreRpc(payload);
     if (remoteScores) {
-      // Remove synced entry from unsynced queue if satisfied
-      const remaining = readJsonList(KEY_UNSYNCED).filter(
+      const remaining = mergeScores(readJsonList(KEY_UNSYNCED)).filter(
         (u) => !(u.name === payload.name && u.score <= payload.score)
       );
       writeJsonList(KEY_UNSYNCED, remaining);
@@ -2265,15 +2280,18 @@ async function flushPendingSubmit() {
       if (payload.onUpdate) payload.onUpdate(merged, true);
     }
   } catch {
-    // Keep queued in KEY_UNSYNCED so next reconnect/poll auto-recovers it!
     if (payload.onUpdate) payload.onUpdate(getScoreboard(), false);
   }
 }
 function recordScore(name, score, stage, cheated = false, onUpdate = null) {
+  // Strictly block cheated runs from entering local or global scoreboard
+  if (cheated) return getScoreboard();
+
   const cleanName = (name || "").trim().slice(0, 12).toUpperCase();
   if (!cleanName || score <= 0) return getScoreboard();
 
-  const entry = { name: cleanName, score, stage: Math.max(1, stage || 1), cheated: Boolean(cheated) };
+  const nowIso = new Date().toISOString();
+  const entry = { name: cleanName, score, stage: Math.max(1, stage || 1), updated_at: nowIso };
   queueUnsyncedScore(entry);
   const top = mergeScores(getScoreboard(), [entry]);
   writeJsonList(KEY_SCORES, top);
@@ -2327,6 +2345,7 @@ let lastFpsTime = performance.now();
 let saveSlot = null;
 let lastRecordedScore = 0;
 let sessionCheated = false;
+let prevInGame = false;
 
 // Restore saved keybindings
 const savedLayout = getSavedLayout();
@@ -2376,20 +2395,35 @@ function setNetBadge(online) {
   el.classList.toggle("online", !!online);
 }
 
+function pad2(n) {
+  return n < 10 ? `0${n}` : `${n}`;
+}
+
+function formatScoreDate(iso) {
+  if (!iso) return "----/--/-- --:--";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "----/--/-- --:--";
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
 function renderScoreboard(list, online) {
   if (online !== undefined) setNetBadge(online);
   const ul = document.getElementById("scoreboard");
   if (!ul) return;
   const rows = list || getScoreboard();
   if (!rows.length) {
-    ul.innerHTML = `<li><span>NO SCORES YET</span><span class="score-pts">0</span></li>`;
+    ul.innerHTML = `<li><div class="score-top"><span>NO SCORES YET</span><span class="score-pts">0</span></div></li>`;
     return;
   }
   ul.innerHTML = rows
     .map((r, i) => {
       const safeName = escapeHtml(r.name);
-      const tag = r.cheated ? `<span class="score-tag" title="Cheats used">[C]</span>` : "";
-      return `<li class="${r.name === playerName ? "me" : ""}"><span><span class="score-rank">#${i + 1}</span>${safeName}${tag}</span><span class="score-pts">${Number(r.score) || 0}</span></li>`;
+      const stg = Math.max(1, Number(r.stage) || 1);
+      const dt = formatScoreDate(r.updated_at);
+      return `<li class="${r.name === playerName ? "me" : ""}">` +
+        `<div class="score-top"><span><span class="score-rank">#${i + 1}</span>${safeName}</span><span class="score-pts">${Number(r.score) || 0}</span></div>` +
+        `<div class="score-meta"><span>STG ${stg}</span><span>${dt}</span></div>` +
+        `</li>`;
     })
     .join("");
 }
@@ -2542,16 +2576,34 @@ function isAnyCheatOn() {
   return Boolean(cheats.godMode || cheats.infiniteLives || cheats.maxSuit);
 }
 
+function syncScoreLabel() {
+  const lbl = document.getElementById("hud-score-label");
+  if (!lbl) return;
+  lbl.textContent = sessionCheated ? "SCORE [CHEAT]" : "SCORE";
+  lbl.classList.toggle("unranked", sessionCheated);
+}
+
 function updateHudNow() {
   if (!romLoaded || !cpu || !ppu) return;
-  if (isAnyCheatOn() && cpu.ram[0x2D] > 0) sessionCheated = true;
+  const inGame = cpu.ram[0x2D] > 0;
+  if (!prevInGame && inGame) {
+    // Fresh game started from Title Screen
+    sessionCheated = isAnyCheatOn();
+    lastRecordedScore = 0;
+  }
+  prevInGame = inGame;
+  if (isAnyCheatOn() && inGame) sessionCheated = true;
+  syncScoreLabel();
+
   const hud = cheats.readHud(cpu, ppu);
   document.getElementById("hud-score").textContent = hud.score;
   document.getElementById("hud-lives").textContent = hud.lives;
   document.getElementById("hud-stage").textContent = hud.stage;
-  if (hud.score > lastRecordedScore && playerName) {
+
+  // Strictly block cheated runs from entering local or global scoreboard
+  if (!sessionCheated && hud.score > lastRecordedScore && playerName) {
     lastRecordedScore = hud.score;
-    const optimistic = recordScore(playerName, hud.score, hud.stage, sessionCheated, (remoteScores, online) => {
+    const optimistic = recordScore(playerName, hud.score, hud.stage, false, (remoteScores, online) => {
       renderScoreboard(remoteScores, online);
     });
     renderScoreboard(optimistic);
@@ -2562,14 +2614,17 @@ function bindCheat(id, prop, label, onToggle) {
   const el = document.getElementById(id);
   el?.addEventListener("click", () => {
     const next = !cheats[prop];
-    if (next) sessionCheated = true;
+    if (next) {
+      sessionCheated = true;
+      syncScoreLabel();
+    }
     if (onToggle) onToggle(next);
     else cheats[prop] = next;
     if (cpu) cheats.apply(cpu);
     updateHudNow();
     el.classList.toggle("active", cheats[prop]);
     el.lastElementChild.textContent = cheats[prop] ? "ON" : "OFF";
-    showToast(`${label}: ${cheats[prop] ? "ON" : "OFF"}`);
+    showToast(next ? `${label}: ON (UNRANKED)` : `${label}: OFF`);
   });
 }
 bindCheat("cheat-god", "godMode", "GOD MODE");
@@ -2579,7 +2634,8 @@ bindCheat("cheat-suit", "maxSuit", "MAX SUIT", (next) => cheats.setMaxSuit(next,
 document.getElementById("cheat-scroll")?.addEventListener("click", () => {
   if (cheats.castScrollBomb(cpu)) {
     sessionCheated = true;
-    showToast("SCROLL MAGIC CAST!");
+    syncScoreLabel();
+    showToast("SCROLL CAST (UNRANKED)");
   } else {
     showToast("START GAME FIRST");
   }
@@ -2659,13 +2715,16 @@ function resetGame() {
   ppu.reset();
   cpu.reset();
   lastRecordedScore = 0;
+  prevInGame = false;
   sessionCheated = isAnyCheatOn();
+  syncScoreLabel();
   showToast("SYSTEM RESET");
 }
 
 function saveState() {
   if (!romLoaded) { showToast("INSERT .NES FIRST"); return; }
   saveSlot = {
+    sessionCheated,
     cpu: { a: cpu.a, x: cpu.x, y: cpu.y, sp: cpu.sp, pc: cpu.pc, p: cpu.p, cycles: cpu.cycles },
     ram: cpu.ram.slice(),
     ppu: {
@@ -2683,6 +2742,8 @@ function saveState() {
 
 function loadState() {
   if (!saveSlot || !romLoaded) { showToast("NO SAVED STATE"); return; }
+  sessionCheated = Boolean(sessionCheated || saveSlot.sessionCheated || isAnyCheatOn());
+  syncScoreLabel();
   Object.assign(cpu, saveSlot.cpu);
   cpu.ram.set(saveSlot.ram);
   Object.assign(ppu, saveSlot.ppu);

@@ -118,8 +118,8 @@
     }
     .score-list li {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
+      flex-direction: column;
+      gap: 3px;
       padding: 6px 8px;
       background: var(--panel-inner);
       border: 1px solid #1a2438;
@@ -130,9 +130,24 @@
       background: rgba(244, 63, 94, 0.1);
       color: #fff;
     }
-    .score-rank { color: var(--amber); font-weight: 800; margin-right: 8px; }
+    .score-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+    }
+    .score-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      font-size: 9.5px;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+    }
+    .score-rank { color: var(--amber); font-weight: 800; margin-right: 7px; }
     .score-pts { color: var(--cyan); font-weight: 700; }
-    .score-tag { color: var(--accent); font-size: 9px; margin-left: 4px; }
+    .hud-label.unranked { color: var(--accent); }
     .net-badge {
       font-size: 9px;
       padding: 2px 6px;
@@ -518,7 +533,7 @@
           <div class="hud-val" id="hud-name">KAGE</div>
         </div>
         <div class="hud-box">
-          <div class="hud-label">SCORE</div>
+          <div class="hud-label" id="hud-score-label">SCORE</div>
           <div class="hud-val" id="hud-score">0</div>
         </div>
         <div class="hud-box">

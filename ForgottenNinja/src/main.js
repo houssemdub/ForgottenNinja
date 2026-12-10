@@ -22,6 +22,7 @@ let lastFpsTime = performance.now();
 let saveSlot = null;
 let lastRecordedScore = 0;
 let sessionCheated = false;
+let prevInGame = false;
 
 // Restore saved keybindings
 const savedLayout = getSavedLayout();
@@ -71,20 +72,35 @@ function setNetBadge(online) {
   el.classList.toggle("online", !!online);
 }
 
+function pad2(n) {
+  return n < 10 ? `0${n}` : `${n}`;
+}
+
+function formatScoreDate(iso) {
+  if (!iso) return "----/--/-- --:--";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "----/--/-- --:--";
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
 function renderScoreboard(list, online) {
   if (online !== undefined) setNetBadge(online);
   const ul = document.getElementById("scoreboard");
   if (!ul) return;
   const rows = list || getScoreboard();
   if (!rows.length) {
-    ul.innerHTML = `<li><span>NO SCORES YET</span><span class="score-pts">0</span></li>`;
+    ul.innerHTML = `<li><div class="score-top"><span>NO SCORES YET</span><span class="score-pts">0</span></div></li>`;
     return;
   }
   ul.innerHTML = rows
     .map((r, i) => {
       const safeName = escapeHtml(r.name);
-      const tag = r.cheated ? `<span class="score-tag" title="Cheats used">[C]</span>` : "";
-      return `<li class="${r.name === playerName ? "me" : ""}"><span><span class="score-rank">#${i + 1}</span>${safeName}${tag}</span><span class="score-pts">${Number(r.score) || 0}</span></li>`;
+      const stg = Math.max(1, Number(r.stage) || 1);
+      const dt = formatScoreDate(r.updated_at);
+      return `<li class="${r.name === playerName ? "me" : ""}">` +
+        `<div class="score-top"><span><span class="score-rank">#${i + 1}</span>${safeName}</span><span class="score-pts">${Number(r.score) || 0}</span></div>` +
+        `<div class="score-meta"><span>STG ${stg}</span><span>${dt}</span></div>` +
+        `</li>`;
     })
     .join("");
 }
@@ -237,16 +253,34 @@ function isAnyCheatOn() {
   return Boolean(cheats.godMode || cheats.infiniteLives || cheats.maxSuit);
 }
 
+function syncScoreLabel() {
+  const lbl = document.getElementById("hud-score-label");
+  if (!lbl) return;
+  lbl.textContent = sessionCheated ? "SCORE [CHEAT]" : "SCORE";
+  lbl.classList.toggle("unranked", sessionCheated);
+}
+
 function updateHudNow() {
   if (!romLoaded || !cpu || !ppu) return;
-  if (isAnyCheatOn() && cpu.ram[0x2D] > 0) sessionCheated = true;
+  const inGame = cpu.ram[0x2D] > 0;
+  if (!prevInGame && inGame) {
+    // Fresh game started from Title Screen
+    sessionCheated = isAnyCheatOn();
+    lastRecordedScore = 0;
+  }
+  prevInGame = inGame;
+  if (isAnyCheatOn() && inGame) sessionCheated = true;
+  syncScoreLabel();
+
   const hud = cheats.readHud(cpu, ppu);
   document.getElementById("hud-score").textContent = hud.score;
   document.getElementById("hud-lives").textContent = hud.lives;
   document.getElementById("hud-stage").textContent = hud.stage;
-  if (hud.score > lastRecordedScore && playerName) {
+
+  // Strictly block cheated runs from entering local or global scoreboard
+  if (!sessionCheated && hud.score > lastRecordedScore && playerName) {
     lastRecordedScore = hud.score;
-    const optimistic = recordScore(playerName, hud.score, hud.stage, sessionCheated, (remoteScores, online) => {
+    const optimistic = recordScore(playerName, hud.score, hud.stage, false, (remoteScores, online) => {
       renderScoreboard(remoteScores, online);
     });
     renderScoreboard(optimistic);
@@ -257,14 +291,17 @@ function bindCheat(id, prop, label, onToggle) {
   const el = document.getElementById(id);
   el?.addEventListener("click", () => {
     const next = !cheats[prop];
-    if (next) sessionCheated = true;
+    if (next) {
+      sessionCheated = true;
+      syncScoreLabel();
+    }
     if (onToggle) onToggle(next);
     else cheats[prop] = next;
     if (cpu) cheats.apply(cpu);
     updateHudNow();
     el.classList.toggle("active", cheats[prop]);
     el.lastElementChild.textContent = cheats[prop] ? "ON" : "OFF";
-    showToast(`${label}: ${cheats[prop] ? "ON" : "OFF"}`);
+    showToast(next ? `${label}: ON (UNRANKED)` : `${label}: OFF`);
   });
 }
 bindCheat("cheat-god", "godMode", "GOD MODE");
@@ -274,7 +311,8 @@ bindCheat("cheat-suit", "maxSuit", "MAX SUIT", (next) => cheats.setMaxSuit(next,
 document.getElementById("cheat-scroll")?.addEventListener("click", () => {
   if (cheats.castScrollBomb(cpu)) {
     sessionCheated = true;
-    showToast("SCROLL MAGIC CAST!");
+    syncScoreLabel();
+    showToast("SCROLL CAST (UNRANKED)");
   } else {
     showToast("START GAME FIRST");
   }
@@ -354,13 +392,16 @@ function resetGame() {
   ppu.reset();
   cpu.reset();
   lastRecordedScore = 0;
+  prevInGame = false;
   sessionCheated = isAnyCheatOn();
+  syncScoreLabel();
   showToast("SYSTEM RESET");
 }
 
 function saveState() {
   if (!romLoaded) { showToast("INSERT .NES FIRST"); return; }
   saveSlot = {
+    sessionCheated,
     cpu: { a: cpu.a, x: cpu.x, y: cpu.y, sp: cpu.sp, pc: cpu.pc, p: cpu.p, cycles: cpu.cycles },
     ram: cpu.ram.slice(),
     ppu: {
@@ -378,6 +419,8 @@ function saveState() {
 
 function loadState() {
   if (!saveSlot || !romLoaded) { showToast("NO SAVED STATE"); return; }
+  sessionCheated = Boolean(sessionCheated || saveSlot.sessionCheated || isAnyCheatOn());
+  syncScoreLabel();
   Object.assign(cpu, saveSlot.cpu);
   cpu.ram.set(saveSlot.ram);
   Object.assign(ppu, saveSlot.ppu);

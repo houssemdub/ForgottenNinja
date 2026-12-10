@@ -1,6 +1,7 @@
 // Persistent Storage Cache & Two-Way Offline-to-Global Supabase Leaderboard Sync
-// - Automatically recovers pre-existing localStorage scores & offline runs to Supabase on boot/reconnect
-// - Never overwrites higher local/offline scores before syncing them globally
+// - Strictly excludes cheated runs from both local and global scoreboards
+// - Tracks and displays score date & time (updated_at ISO 8601)
+// - Auto-recovers clean offline localStorage scores to Supabase on boot/reconnect
 
 const SUPABASE_URL = "https://xiixeznkfzhntwdaxosz.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_qIOgK3V7fx4WBv-VnWHcJg_bySkrX4X";
@@ -83,33 +84,33 @@ function writeJsonList(key, list) {
   try { localStorage.setItem(key, JSON.stringify(list)); } catch { /* ignore */ }
 }
 
-export function getScoreboard() {
-  return readJsonList(KEY_SCORES);
-}
-
-// Merge multiple score arrays keeping highest score per normalized player name
+// Merge score arrays, strictly dropping any cheated entries and keeping highest score per player
 function mergeScores(...lists) {
   const map = new Map();
   for (const list of lists) {
     if (!Array.isArray(list)) continue;
     for (const item of list) {
-      if (!item || !item.name) continue;
+      if (!item || !item.name || item.cheated) continue;
       const name = String(item.name).trim().slice(0, 12).toUpperCase();
       const score = Number(item.score) || 0;
       const stage = Math.max(1, Number(item.stage) || 1);
-      const cheated = Boolean(item.cheated);
+      const updated_at = item.updated_at || null;
       if (!name || score <= 0) continue;
       const prev = map.get(name);
       if (!prev || score > prev.score) {
-        map.set(name, { name, score, stage, cheated: prev ? (prev.cheated || cheated) : cheated });
-      } else if (prev && cheated && !prev.cheated && score === prev.score) {
-        prev.cheated = true;
+        map.set(name, { name, score, stage, updated_at: updated_at || prev?.updated_at || null });
+      } else if (prev && score === prev.score && updated_at && !prev.updated_at) {
+        prev.updated_at = updated_at;
       }
     }
   }
   return Array.from(map.values())
     .sort((a, b) => b.score - a.score)
     .slice(0, 10);
+}
+
+export function getScoreboard() {
+  return mergeScores(readJsonList(KEY_SCORES));
 }
 
 function queueUnsyncedScore(entry) {
@@ -125,7 +126,7 @@ async function postScoreRpc(entry) {
       p_name: entry.name,
       p_score: entry.score,
       p_stage: entry.stage || 1,
-      p_cheated: Boolean(entry.cheated),
+      p_cheated: false,
     }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -137,7 +138,7 @@ let syncingOffline = false;
 
 export async function fetchGlobalScores() {
   const localBoard = getScoreboard();
-  const unsynced = readJsonList(KEY_UNSYNCED);
+  const unsynced = mergeScores(readJsonList(KEY_UNSYNCED));
   const localCandidates = mergeScores(localBoard, unsynced);
 
   if (typeof fetch !== "function") {
@@ -146,14 +147,14 @@ export async function fetchGlobalScores() {
 
   try {
     const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/scores?select=name,score,stage,cheated&order=score.desc,updated_at.asc&limit=10`,
+      `${SUPABASE_URL}/rest/v1/scores?select=name,score,stage,updated_at&cheated=eq.false&order=score.desc,updated_at.asc&limit=10`,
       { headers: SB_HEADERS }
     );
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     let remoteScores = await res.json();
     if (!Array.isArray(remoteScores)) remoteScores = [];
 
-    // Recover any offline / pre-existing localStorage scores not yet on Supabase (or higher than remote)
+    // Recover clean offline / pre-existing localStorage scores not yet on Supabase
     if (!syncingOffline && localCandidates.length > 0) {
       syncingOffline = true;
       try {
@@ -200,8 +201,7 @@ async function flushPendingSubmit() {
   try {
     const remoteScores = await postScoreRpc(payload);
     if (remoteScores) {
-      // Remove synced entry from unsynced queue if satisfied
-      const remaining = readJsonList(KEY_UNSYNCED).filter(
+      const remaining = mergeScores(readJsonList(KEY_UNSYNCED)).filter(
         (u) => !(u.name === payload.name && u.score <= payload.score)
       );
       writeJsonList(KEY_UNSYNCED, remaining);
@@ -210,16 +210,19 @@ async function flushPendingSubmit() {
       if (payload.onUpdate) payload.onUpdate(merged, true);
     }
   } catch {
-    // Keep queued in KEY_UNSYNCED so next reconnect/poll auto-recovers it!
     if (payload.onUpdate) payload.onUpdate(getScoreboard(), false);
   }
 }
 
 export function recordScore(name, score, stage, cheated = false, onUpdate = null) {
+  // Strictly block cheated runs from entering local or global scoreboard
+  if (cheated) return getScoreboard();
+
   const cleanName = (name || "").trim().slice(0, 12).toUpperCase();
   if (!cleanName || score <= 0) return getScoreboard();
 
-  const entry = { name: cleanName, score, stage: Math.max(1, stage || 1), cheated: Boolean(cheated) };
+  const nowIso = new Date().toISOString();
+  const entry = { name: cleanName, score, stage: Math.max(1, stage || 1), updated_at: nowIso };
   queueUnsyncedScore(entry);
   const top = mergeScores(getScoreboard(), [entry]);
   writeJsonList(KEY_SCORES, top);
