@@ -84,6 +84,7 @@ function bootRom(prg, chr, usePrecompiled) {
   }
   ppu.reset();
   cpu.reset();
+  cheats.attachCpu(cpu);
   lastRecordedScore = 0;
   setCartStatus(true);
 }
@@ -210,18 +211,42 @@ document.getElementById("btn-layout")?.addEventListener("click", () => {
 renderKeyList();
 
 // Cheats UI
-function bindCheat(id, prop, label) {
+function updateHudNow() {
+  if (!romLoaded || !cpu || !ppu) return;
+  const hud = cheats.readHud(cpu, ppu);
+  document.getElementById("hud-score").textContent = hud.score;
+  document.getElementById("hud-lives").textContent = hud.lives;
+  document.getElementById("hud-stage").textContent = hud.stage;
+  if (hud.score > lastRecordedScore && playerName) {
+    lastRecordedScore = hud.score;
+    renderScoreboard(recordScore(playerName, hud.score, hud.stage));
+  }
+}
+
+function bindCheat(id, prop, label, onToggle) {
   const el = document.getElementById(id);
   el?.addEventListener("click", () => {
-    cheats[prop] = !cheats[prop];
+    const next = !cheats[prop];
+    if (onToggle) onToggle(next);
+    else cheats[prop] = next;
+    if (cpu) cheats.apply(cpu);
+    updateHudNow();
     el.classList.toggle("active", cheats[prop]);
     el.lastElementChild.textContent = cheats[prop] ? "ON" : "OFF";
     showToast(`${label}: ${cheats[prop] ? "ON" : "OFF"}`);
   });
 }
+bindCheat("cheat-god", "godMode", "GOD MODE");
 bindCheat("cheat-lives", "infiniteLives", "INF LIVES");
-bindCheat("cheat-power", "powerScroll", "POWER SCROLL");
-bindCheat("cheat-speed", "speedBoost", "NINJA SPEED");
+bindCheat("cheat-suit", "maxSuit", "MAX SUIT", (next) => cheats.setMaxSuit(next, cpu));
+
+document.getElementById("cheat-scroll")?.addEventListener("click", () => {
+  if (cheats.castScrollBomb(cpu)) {
+    showToast("SCROLL MAGIC CAST!");
+  } else {
+    showToast("START GAME FIRST");
+  }
+});
 
 // ROM Insert / File Picker / Global Drag & Drop
 async function handleRomFile(file) {
@@ -394,19 +419,13 @@ function loop(now) {
   if (stepped) {
     imgU32.set(ppu.frameBuffer);
     ctx.putImageData(imgData, 0, 0);
+    if ((frames & 15) === 0) updateHudNow();
   }
 
   frames++;
   if (now - lastFpsTime >= 1000) {
     if (fpsEl) fpsEl.textContent = `${frames} FPS`;
-    const hud = cheats.readHud(cpu, ppu);
-    document.getElementById("hud-score").textContent = hud.score;
-    document.getElementById("hud-lives").textContent = hud.lives;
-    document.getElementById("hud-stage").textContent = hud.stage;
-    if (hud.score > lastRecordedScore && playerName) {
-      lastRecordedScore = hud.score;
-      renderScoreboard(recordScore(playerName, hud.score, hud.stage));
-    }
+    updateHudNow();
     frames = 0;
     lastFpsTime = now;
   }
