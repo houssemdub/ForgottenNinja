@@ -389,6 +389,10 @@ function loadState() {
 
 initBoot();
 refreshGlobalLeaderboard();
+window.addEventListener("online", () => {
+  refreshGlobalLeaderboard();
+  showToast("ONLINE — SCORES SYNCED");
+});
 setInterval(() => {
   if (typeof document === "undefined" || document.visibilityState !== "hidden") {
     refreshGlobalLeaderboard();
