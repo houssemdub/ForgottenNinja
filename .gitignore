@@ -1,0 +1,9 @@
+# Exclude copyrighted ROMs, emulator binaries/source, & generated ROM-embedded builds
+*.nes
+*.zip
+The Legend of Kage/
+Mesen.0.9.9/
+Mesen-master/
+ForgottenNinja/src/rom_data.js
+ForgottenNinja/src/cpu/recompiled.js
+ForgottenNinja/dist/
