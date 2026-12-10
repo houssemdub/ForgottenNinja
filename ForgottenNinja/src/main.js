@@ -7,12 +7,7 @@ import { registerSubroutines } from "./cpu/recompiled.js";
 import { liftRom } from "./cpu/lifter.js";
 import { applyRebrand } from "./rebrand/rebrand.js";
 import { Cheats } from "./cheats/cheats.js";
-import {
-  cacheRom, loadCachedRom, clearCachedRom,
-  getPlayerName, setPlayerName,
-  getScoreboard, recordScore,
-  getSavedKeybindings, saveKeybindings, getSavedLayout,
-} from "./storage/storage.js";
+import { cacheRom, loadCachedRom, clearCachedRom, getPlayerName, setPlayerName, getScoreboard, recordScore, getSavedKeybindings, saveKeybindings, getSavedLayout } from "./storage/storage.js";
 
 let ppu = null;
 const apu = new APU();
@@ -39,15 +34,29 @@ const imgData = ctx.createImageData(256, 240);
 const imgU32 = new Uint32Array(imgData.data.buffer);
 
 const fpsEl = document.getElementById("fps");
+const romBadgeEl = document.getElementById("rom-badge");
 const screenWrap = document.getElementById("screen-wrap");
 const toastEl = document.getElementById("toast");
+const dropEl = document.getElementById("rom-drop");
+const fileEl = document.getElementById("rom-file");
 
 function showToast(msg) {
   if (!toastEl) return;
   toastEl.textContent = msg;
   toastEl.classList.add("show");
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => toastEl.classList.remove("show"), 1400);
+  showToast._t = setTimeout(() => toastEl.classList.remove("show"), 1500);
+}
+
+function setCartStatus(ready) {
+  romLoaded = ready;
+  if (romBadgeEl) {
+    romBadgeEl.textContent = ready ? "CART READY" : "NO CART";
+    romBadgeEl.classList.toggle("ready", ready);
+  }
+  if (dropEl) {
+    dropEl.classList.toggle("open", !ready);
+  }
 }
 
 function renderScoreboard(list) {
@@ -55,24 +64,28 @@ function renderScoreboard(list) {
   if (!ul) return;
   const rows = list || getScoreboard();
   if (!rows.length) {
-    ul.innerHTML = `<li><span>NO SCORES YET</span><span>0</span></li>`;
+    ul.innerHTML = `<li><span>NO SCORES YET</span><span class="score-pts">0</span></li>`;
     return;
   }
   ul.innerHTML = rows
-    .map((r, i) => `<li class="${r.name === playerName ? "me" : ""}"><span><span class="score-rank">#${i + 1}</span>${r.name}</span><span>${r.score}</span></li>`)
+    .map((r, i) => `<li class="${r.name === playerName ? "me" : ""}"><span><span class="score-rank">#${i + 1}</span>${r.name}</span><span class="score-pts">${r.score}</span></li>`)
     .join("");
 }
 
 function bootRom(prg, chr, usePrecompiled) {
-  applyRebrand(prg);
+  const prgCopy = prg.slice();
+  applyRebrand(prgCopy);
   ppu = new PPU(chr);
-  cpu = new CPU(prg, ppu, apu, input);
-  if (usePrecompiled) registerSubroutines(cpu);
-  else liftRom(prg, cpu);
+  cpu = new CPU(prgCopy, ppu, apu, input);
+  if (usePrecompiled && typeof registerSubroutines === "function") {
+    registerSubroutines(cpu);
+  } else {
+    liftRom(prgCopy, cpu);
+  }
   ppu.reset();
   cpu.reset();
-  romLoaded = true;
-  document.getElementById("rom-drop")?.classList.remove("open");
+  lastRecordedScore = 0;
+  setCartStatus(true);
 }
 
 async function initBoot() {
@@ -81,21 +94,31 @@ async function initBoot() {
     return;
   }
   const cached = await loadCachedRom();
-  if (cached && cached.length >= 16 + 32768) {
+  if (cached && cached.length >= 16 + 16384) {
     const prgSize = cached[4] * 16384;
     const chrSize = cached[5] * 8192;
-    const prg = cached.slice(16, 16 + prgSize);
-    const chr = chrSize > 0 ? cached.slice(16 + prgSize, 16 + prgSize + chrSize) : new Uint8Array(8192);
-    bootRom(prg, chr, false);
-    showToast("CACHED ROM LOADED");
-  } else {
-    document.getElementById("rom-drop")?.classList.add("open");
+    if (cached.length >= 16 + prgSize) {
+      const prg = cached.slice(16, 16 + prgSize);
+      const chr = chrSize > 0 ? cached.slice(16 + prgSize, 16 + prgSize + chrSize) : new Uint8Array(16384);
+      bootRom(prg, chr, false);
+      showToast("CACHED ROM LOADED");
+      return;
+    }
   }
+  setCartStatus(false);
 }
 
-// Player Name Gate
+// Player Name Gate + Click-to-Rename
 const nameModal = document.getElementById("name-modal");
 const nameInput = document.getElementById("name-input");
+
+function openNameModal() {
+  if (!nameModal) return;
+  if (nameInput) nameInput.value = playerName || "";
+  nameModal.classList.add("open");
+  setTimeout(() => nameInput?.focus(), 30);
+}
+
 function applyPlayerName(n) {
   playerName = (n || "KAGE").trim().slice(0, 12).toUpperCase() || "KAGE";
   setPlayerName(playerName);
@@ -105,18 +128,20 @@ function applyPlayerName(n) {
 }
 
 if (!playerName) {
-  nameModal?.classList.add("open");
-  nameInput?.focus();
+  renderScoreboard();
+  openNameModal();
 } else {
   applyPlayerName(playerName);
 }
 
+document.getElementById("box-player")?.addEventListener("click", openNameModal);
 document.getElementById("btn-name-ok")?.addEventListener("click", () => {
   applyPlayerName(nameInput?.value);
   nameModal?.classList.remove("open");
   apu.initAudio();
 });
 nameInput?.addEventListener("keydown", (e) => {
+  e.stopPropagation();
   if (e.key === "Enter") {
     applyPlayerName(nameInput.value);
     nameModal?.classList.remove("open");
@@ -150,9 +175,9 @@ function renderKeyList() {
     span.textContent = label;
     const b = document.createElement("button");
     b.className = "key-bind" + (listeningBtn === btn ? " listening" : "");
-    b.textContent = listeningBtn === btn ? "PRESS..." : input.getKeyForButton(btn);
+    b.textContent = listeningBtn === btn ? "PRESS KEY" : input.getKeyForButton(btn);
     b.addEventListener("click", () => {
-      listeningBtn = btn;
+      listeningBtn = listeningBtn === btn ? null : btn;
       renderKeyList();
     });
     row.append(span, b);
@@ -161,14 +186,17 @@ function renderKeyList() {
 }
 
 window.addEventListener("keydown", (e) => {
+  if (nameModal?.classList.contains("open")) return;
   if (listeningBtn !== null) {
     e.preventDefault();
     e.stopImmediatePropagation();
-    input.bindKey(listeningBtn, e.key);
-    saveKeybindings(input.keyMap, input.layout);
+    if (e.key !== "Escape") {
+      input.bindKey(listeningBtn, e.key);
+      saveKeybindings(input.keyMap, input.layout);
+      showToast("KEY UPDATED");
+    }
     listeningBtn = null;
     renderKeyList();
-    showToast("KEY BOUND");
   }
 }, true);
 
@@ -177,7 +205,7 @@ document.getElementById("btn-layout")?.addEventListener("click", () => {
   input.setLayout(next);
   saveKeybindings(input.keyMap, input.layout);
   renderKeyList();
-  showToast(`LAYOUT: ${next}`);
+  showToast(`PRESET: ${next}`);
 });
 renderKeyList();
 
@@ -193,57 +221,81 @@ function bindCheat(id, prop, label) {
 }
 bindCheat("cheat-lives", "infiniteLives", "INF LIVES");
 bindCheat("cheat-power", "powerScroll", "POWER SCROLL");
-bindCheat("cheat-speed", "speedBoost", "SPEED BOOST");
+bindCheat("cheat-speed", "speedBoost", "NINJA SPEED");
 
-// ROM Drop / File Picker
+// ROM Insert / File Picker / Global Drag & Drop
 async function handleRomFile(file) {
   if (!file) return;
   const buf = new Uint8Array(await file.arrayBuffer());
-  if (buf.length < 16 + 32768 || buf[0] !== 0x4E || buf[1] !== 0x45 || buf[2] !== 0x53 || buf[3] !== 0x1A) {
-    showToast("INVALID .NES ROM");
+  if (buf.length < 16 + 16384 || buf[0] !== 0x4E || buf[1] !== 0x45 || buf[2] !== 0x53 || buf[3] !== 0x1A) {
+    showToast("INVALID .NES FILE");
+    return;
+  }
+  const prgSize = buf[4] * 16384;
+  const chrSize = buf[5] * 8192;
+  if (prgSize !== 32768 && prgSize !== 16384) {
+    showToast("UNSUPPORTED MAPPER");
     return;
   }
   await cacheRom(buf);
-  const prgSize = buf[4] * 16384;
-  const chrSize = buf[5] * 8192;
-  const prg = buf.slice(16, 16 + prgSize);
-  const chr = chrSize > 0 ? buf.slice(16 + prgSize, 16 + prgSize + chrSize) : new Uint8Array(8192);
+  let prg = buf.slice(16, 16 + prgSize);
+  if (prgSize === 16384) {
+    // Mirror 16KB NROM-128 to 32KB
+    const mirrored = new Uint8Array(32768);
+    mirrored.set(prg, 0);
+    mirrored.set(prg, 16384);
+    prg = mirrored;
+  }
+  const chr = chrSize > 0 ? buf.slice(16 + prgSize, 16 + prgSize + chrSize) : new Uint8Array(16384);
   bootRom(prg, chr, false);
   apu.initAudio();
-  showToast("ROM CACHED & LOADED");
+  showToast("CARTRIDGE LOADED");
 }
 
-const dropEl = document.getElementById("rom-drop");
-const fileEl = document.getElementById("rom-file");
-if (fileEl) fileEl.addEventListener("change", (e) => handleRomFile(e.target.files?.[0]));
-if (dropEl) {
-  dropEl.addEventListener("dragover", (e) => { e.preventDefault(); dropEl.classList.add("drag"); });
-  dropEl.addEventListener("dragleave", () => dropEl.classList.remove("drag"));
-  dropEl.addEventListener("drop", (e) => {
-    e.preventDefault();
-    dropEl.classList.remove("drag");
-    handleRomFile(e.dataTransfer?.files?.[0]);
-  });
+document.getElementById("btn-insert-rom")?.addEventListener("click", () => {
+  if (fileEl) {
+    fileEl.value = "";
+    fileEl.click();
+  }
+});
+
+if (fileEl) {
+  fileEl.addEventListener("change", (e) => handleRomFile(e.target.files?.[0]));
 }
+
+window.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  dropEl?.classList.add("drag");
+});
+window.addEventListener("dragleave", (e) => {
+  if (!e.relatedTarget) dropEl?.classList.remove("drag");
+});
+window.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropEl?.classList.remove("drag");
+  const file = e.dataTransfer?.files?.[0];
+  if (file) handleRomFile(file);
+});
 
 document.getElementById("btn-clear-cache")?.addEventListener("click", async () => {
   await clearCachedRom();
   if (typeof PRG_ROM === "undefined" || !PRG_ROM) {
-    romLoaded = false;
-    document.getElementById("rom-drop")?.classList.add("open");
+    setCartStatus(false);
+    ctx.fillStyle = "#020306";
+    ctx.fillRect(0, 0, 256, 240);
   }
-  showToast("ROM EJECTED");
+  showToast("CARTRIDGE EJECTED");
 });
 
 function resetGame() {
-  if (!romLoaded) return;
+  if (!romLoaded) { showToast("INSERT .NES FIRST"); return; }
   ppu.reset();
   cpu.reset();
-  showToast("RESET");
+  showToast("SYSTEM RESET");
 }
 
 function saveState() {
-  if (!romLoaded) return;
+  if (!romLoaded) { showToast("INSERT .NES FIRST"); return; }
   saveSlot = {
     cpu: { a: cpu.a, x: cpu.x, y: cpu.y, sp: cpu.sp, pc: cpu.pc, p: cpu.p, cycles: cpu.cycles },
     ram: cpu.ram.slice(),
@@ -270,16 +322,6 @@ function loadState() {
   ppu.oam.set(saveSlot.oam);
   showToast("STATE LOADED");
 }
-
-function fitScale() {
-  const maxW = Math.min(512, window.innerWidth - 48);
-  const maxH = window.innerHeight - 160;
-  const scale = Math.max(1, Math.min(2, Math.floor(Math.min(maxW / 256, maxH / 240))));
-  canvas.style.width = `${256 * scale}px`;
-  canvas.style.height = `${240 * scale}px`;
-}
-window.addEventListener("resize", fitScale);
-fitScale();
 
 initBoot();
 input.attach();
