@@ -87,6 +87,33 @@ export class Input {
     this.state = 0;
   }
 
+  loadCustomMap(map, layout) {
+    if (layout && PRESETS[layout]) this.layout = layout;
+    if (map && typeof map === "object") this.keyMap = { ...map };
+    this.state = 0;
+  }
+
+  bindKey(btn, rawKey) {
+    const k = rawKey.toLowerCase();
+    // Remove previous primary key for this button (keep arrow keys intact)
+    for (const [key, val] of Object.entries(this.keyMap)) {
+      if (val === btn && !key.startsWith("arrow")) {
+        delete this.keyMap[key];
+      }
+    }
+    this.keyMap[k] = btn;
+    this.state = 0;
+  }
+
+  getKeyForButton(btn) {
+    for (const [key, val] of Object.entries(this.keyMap)) {
+      if (val === btn && !key.startsWith("arrow")) {
+        return key === " " ? "SPACE" : key.toUpperCase();
+      }
+    }
+    return "---";
+  }
+
   attach() {
     window.addEventListener("keydown", this._onKeyDown);
     window.addEventListener("keyup", this._onKeyUp);

@@ -3,76 +3,121 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ForgottenNinja</title>
+  <title>ForgottenNinja — Arcade Cabinet</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #080a0f;
+      --panel: #0f131d;
+      --border: #263147;
+      --accent: #f43f5e;
+      --amber: #f59e0b;
+      --cyan: #38bdf8;
+      --text: #e2e8f0;
+      --muted: #64748b;
+    }
     body {
-      background: radial-gradient(circle at 50% 20%, #151926 0%, #0b0d12 75%);
-      color: #e2e8f0;
-      font-family: system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 50% 15%, #161b2a 0%, var(--bg) 80%);
+      color: var(--text);
+      font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
       min-height: 100vh;
-      overflow: hidden;
+      padding: 14px;
       user-select: none;
     }
+    .arcade-layout {
+      display: grid;
+      grid-template-columns: 230px auto 240px;
+      gap: 14px;
+      align-items: start;
+      max-width: 1200px;
+    }
+    @media (max-width: 1040px) {
+      .arcade-layout { grid-template-columns: 1fr; justify-items: center; }
+    }
+    .side-panel {
+      background: var(--panel);
+      border: 2px solid var(--border);
+      box-shadow: inset 0 0 0 1px #06080d, 0 12px 32px rgba(0,0,0,0.65);
+      padding: 12px;
+      width: 100%;
+    }
+    .panel-title {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--amber);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 6px;
+      margin-bottom: 10px;
+      text-transform: uppercase;
+    }
+    .hud-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 12px;
+      font-size: 11px;
+    }
+    .hud-box {
+      background: #090c14;
+      border: 1px solid #1e293b;
+      padding: 6px;
+    }
+    .hud-label { color: var(--muted); font-size: 10px; }
+    .hud-val { color: var(--cyan); font-size: 13px; font-weight: 700; margin-top: 2px; }
+    .score-list {
+      list-style: none;
+      font-size: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .score-list li {
+      display: flex;
+      justify-content: space-between;
+      padding: 4px 6px;
+      background: #090c14;
+      border: 1px solid #1a2233;
+    }
+    .score-list li.me { border-color: var(--accent); color: #fff; }
+    .score-rank { color: var(--amber); margin-right: 6px; }
     #cabinet {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 12px;
-      padding: 18px 20px;
-      background: #10141e;
-      border: 1px solid #1e293b;
-      border-radius: 12px;
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(56, 189, 248, 0.08);
+      gap: 10px;
+      padding: 14px 16px;
+      background: var(--panel);
+      border: 2px solid var(--border);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
     }
     .header {
       width: 100%;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       font-size: 12px;
-      letter-spacing: 0.1em;
-      color: #94a3b8;
     }
     .title {
       font-weight: 800;
-      font-size: 14px;
+      font-size: 15px;
       color: #f8fafc;
       letter-spacing: 0.16em;
-      text-shadow: 0 0 12px rgba(244, 63, 94, 0.45);
+      text-shadow: 0 0 10px rgba(244, 63, 94, 0.55);
     }
-    .title span { color: #f43f5e; }
-    .badge-btn {
-      background: #172033;
-      color: #38bdf8;
-      border: 1px solid #26354d;
-      padding: 3px 10px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      cursor: pointer;
-    }
-    .badge-btn:hover { background: #1e293b; }
-    #fps {
-      font-variant-numeric: tabular-nums;
-      color: #64748b;
-      min-width: 54px;
-      text-align: right;
-    }
+    .title span { color: var(--accent); }
+    #fps { color: var(--muted); font-size: 11px; }
     #screen-wrap {
       position: relative;
       background: #000;
-      border: 2px solid #1e293b;
-      border-radius: 4px;
+      border: 3px solid #1e293b;
       overflow: hidden;
       line-height: 0;
-      box-shadow: inset 0 0 20px rgba(0,0,0,0.9), 0 0 28px rgba(15, 23, 42, 0.9);
+      box-shadow: inset 0 0 20px rgba(0,0,0,0.9);
     }
     canvas#screen {
       display: block;
@@ -85,31 +130,25 @@
       inset: 0;
       pointer-events: none;
       background:
-        repeating-linear-gradient(
-          to bottom,
-          rgba(0, 0, 0, 0) 0px,
-          rgba(0, 0, 0, 0) 2px,
-          rgba(0, 0, 0, 0.28) 2px,
-          rgba(0, 0, 0, 0.28) 4px
-        ),
-        radial-gradient(circle, rgba(0,0,0,0) 62%, rgba(0,0,0,0.45) 100%);
+        repeating-linear-gradient(to bottom, transparent 0px, transparent 2px, rgba(0,0,0,0.28) 2px, rgba(0,0,0,0.28) 4px),
+        radial-gradient(circle, transparent 62%, rgba(0,0,0,0.45) 100%);
     }
     #toast {
       position: absolute;
       bottom: 12px;
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(11, 13, 18, 0.88);
-      border: 1px solid #334155;
-      color: #f8fafc;
+      background: rgba(8, 10, 15, 0.92);
+      border: 1px solid var(--amber);
+      color: var(--amber);
       font-size: 11px;
       font-weight: 700;
       letter-spacing: 0.12em;
       padding: 4px 10px;
-      border-radius: 4px;
       opacity: 0;
-      transition: opacity 0.18s ease;
+      transition: opacity 0.15s ease;
       pointer-events: none;
+      z-index: 12;
     }
     #toast.show { opacity: 1; }
     #rom-drop {
@@ -120,27 +159,24 @@
       align-items: center;
       justify-content: center;
       gap: 12px;
-      background: rgba(11, 13, 18, 0.92);
-      color: #e2e8f0;
+      background: rgba(8, 10, 15, 0.94);
       text-align: center;
       padding: 24px;
       z-index: 15;
     }
     #rom-drop.open { display: flex; }
-    #rom-drop.drag { background: rgba(244, 63, 94, 0.14); border: 2px dashed #f43f5e; }
-    #rom-drop h2 { font-size: 15px; letter-spacing: 0.14em; color: #f8fafc; }
-    #rom-drop p { font-size: 12px; color: #94a3b8; max-width: 260px; line-height: 1.5; }
+    #rom-drop.drag { background: rgba(244, 63, 94, 0.16); border: 2px dashed var(--accent); }
+    #rom-drop h2 { font-size: 15px; letter-spacing: 0.14em; color: var(--amber); }
+    #rom-drop p { font-size: 11px; color: #94a3b8; max-width: 260px; line-height: 1.5; }
     #rom-drop label {
-      background: #f43f5e;
+      background: var(--accent);
       color: #fff;
       padding: 8px 16px;
-      border-radius: 6px;
       font-size: 12px;
       font-weight: 700;
       letter-spacing: 0.08em;
       cursor: pointer;
     }
-    #rom-drop label:hover { background: #e11d48; }
     #rom-file { display: none; }
     .toolbar {
       display: flex;
@@ -148,99 +184,154 @@
       gap: 6px;
       align-items: center;
       justify-content: center;
-      width: 100%;
     }
     button {
       background: #171e2e;
-      color: #e2e8f0;
-      border: 1px solid #293548;
-      padding: 6px 11px;
-      border-radius: 6px;
-      font-size: 12px;
-      font-weight: 500;
+      color: var(--text);
+      border: 1px solid #334155;
+      padding: 5px 10px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
       cursor: pointer;
-      transition: background 0.12s, border-color 0.12s;
     }
-    button:hover { background: #243047; border-color: #3b4d6b; }
-    input[type="range"] { width: 76px; accent-color: #f43f5e; cursor: pointer; }
-    #controls-modal {
+    button:hover { background: #243047; border-color: var(--cyan); }
+    button.active { background: #3b1322; border-color: var(--accent); color: #fff; }
+    input[type="range"] { width: 72px; accent-color: var(--accent); cursor: pointer; }
+    .cheat-list, .key-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .cheat-btn {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      padding: 6px 8px;
+      text-align: left;
+    }
+    .key-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      background: #090c14;
+      border: 1px solid #1e293b;
+      padding: 4px 8px;
+    }
+    .key-bind {
+      min-width: 64px;
+      text-align: center;
+      padding: 3px 6px;
+      font-size: 11px;
+      color: var(--cyan);
+    }
+    .key-bind.listening { border-color: var(--amber); color: var(--amber); }
+    #name-modal {
       display: none;
       position: fixed;
       inset: 0;
-      background: rgba(5, 7, 11, 0.8);
-      backdrop-filter: blur(4px);
+      background: rgba(5, 7, 11, 0.9);
       align-items: center;
       justify-content: center;
-      z-index: 20;
+      z-index: 30;
     }
-    #controls-modal.open { display: flex; }
+    #name-modal.open { display: flex; }
     .modal-box {
-      background: #111622;
-      border: 1px solid #334155;
-      border-radius: 10px;
-      padding: 20px 24px;
-      max-width: 370px;
+      background: var(--panel);
+      border: 2px solid var(--amber);
+      padding: 22px 24px;
+      max-width: 340px;
       width: 92%;
-      font-size: 13px;
-      line-height: 1.7;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.8);
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.85);
     }
-    .modal-box h2 { font-size: 15px; margin-bottom: 10px; color: #f8fafc; letter-spacing: 0.08em; }
-    .modal-box ul { list-style: none; margin-bottom: 14px; }
-    .modal-box li { display: flex; justify-content: space-between; border-bottom: 1px solid #1e293b; padding: 3px 0; }
-    .modal-box kbd {
-      background: #1e293b;
-      padding: 1px 6px;
-      border-radius: 4px;
-      border: 1px solid #334155;
-      font-family: ui-monospace, monospace;
-      font-size: 11px;
-      color: #38bdf8;
+    .modal-box h2 { font-size: 15px; color: var(--amber); letter-spacing: 0.14em; margin-bottom: 10px; }
+    .modal-box p { font-size: 11px; color: #94a3b8; margin-bottom: 14px; }
+    .modal-box input[type="text"] {
+      width: 100%;
+      background: #080a0f;
+      border: 2px solid var(--border);
+      color: #fff;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      text-align: center;
+      text-transform: uppercase;
+      padding: 8px;
+      margin-bottom: 12px;
+      outline: none;
     }
+    .modal-box input[type="text"]:focus { border-color: var(--cyan); }
+    .modal-box button { width: 100%; background: var(--accent); border-color: var(--accent); color: #fff; padding: 8px; font-size: 12px; }
   </style>
 </head>
 <body>
-  <div id="cabinet">
-    <div class="header">
-      <span class="title">FORGOTTEN<span>NINJA</span></span>
-      <button id="btn-layout" class="badge-btn" title="Toggle AZERTY / QWERTY">AZERTY: ZQSD</button>
-      <span id="fps">60 FPS</span>
-    </div>
-    <div id="screen-wrap" class="crt">
-      <canvas id="screen" width="256" height="240"></canvas>
-      <div id="toast"></div>
-      <div id="rom-drop">
-        <h2>INSERT ROM</h2>
-        <p>Drop a <code>.nes</code> file here or select it from your device. Runs 100% locally in-browser.</p>
-        <label for="rom-file">SELECT .NES FILE</label>
-        <input id="rom-file" type="file" accept=".nes">
+  <div class="arcade-layout">
+    <!-- LEFT: SCOREBOARD -->
+    <aside class="side-panel">
+      <div class="panel-title">NINJA STATUS</div>
+      <div class="hud-grid">
+        <div class="hud-box"><div class="hud-label">PLAYER</div><div class="hud-val" id="hud-name">---</div></div>
+        <div class="hud-box"><div class="hud-label">SCORE</div><div class="hud-val" id="hud-score">0</div></div>
+        <div class="hud-box"><div class="hud-label">LIVES</div><div class="hud-val" id="hud-lives">0</div></div>
+        <div class="hud-box"><div class="hud-label">STAGE</div><div class="hud-val" id="hud-stage">1</div></div>
       </div>
-    </div>
-    <div class="toolbar">
-      <button id="btn-pause">Pause</button>
-      <button id="btn-reset">Reset</button>
-      <button id="btn-save" title="Quick Save (F5)">Save</button>
-      <button id="btn-load" title="Quick Load (F8)">Load</button>
-      <button id="btn-scanlines">CRT: ON</button>
-      <button id="btn-fullscreen">Fullscreen</button>
-      <button id="btn-mute">Mute</button>
-      <input id="vol-slider" type="range" min="0" max="1" step="0.05" value="0.45" aria-label="Volume">
-      <button id="btn-controls">Controls</button>
-    </div>
+      <div class="panel-title">TOP SCORES</div>
+      <ul class="score-list" id="scoreboard"></ul>
+    </aside>
+
+    <!-- CENTER: ARCADE CABINET -->
+    <main id="cabinet">
+      <div class="header">
+        <span class="title">FORGOTTEN<span>NINJA</span></span>
+        <span id="fps">60 FPS</span>
+      </div>
+      <div id="screen-wrap" class="crt">
+        <canvas id="screen" width="256" height="240"></canvas>
+        <div id="toast"></div>
+        <div id="rom-drop">
+          <h2>INSERT ROM</h2>
+          <p>Drop a <code>.nes</code> file here or select it. Cached locally in IndexedDB for next visit.</p>
+          <label for="rom-file">SELECT .NES FILE</label>
+          <input id="rom-file" type="file" accept=".nes">
+        </div>
+      </div>
+      <div class="toolbar">
+        <button id="btn-pause">Pause</button>
+        <button id="btn-reset">Reset</button>
+        <button id="btn-save" title="Quick Save (F5)">Save</button>
+        <button id="btn-load" title="Quick Load (F8)">Load</button>
+        <button id="btn-scanlines">CRT: ON</button>
+        <button id="btn-fullscreen">Full</button>
+        <button id="btn-mute">Mute</button>
+        <input id="vol-slider" type="range" min="0" max="1" step="0.05" value="0.45" aria-label="Volume">
+        <button id="btn-clear-cache" title="Clear cached ROM">Eject</button>
+      </div>
+    </main>
+
+    <!-- RIGHT: CHEATS & KEYBOARD SETTINGS -->
+    <aside class="side-panel">
+      <div class="panel-title">CHEATS</div>
+      <div class="cheat-list">
+        <button class="cheat-btn" id="cheat-lives"><span>INF LIVES</span><span>OFF</span></button>
+        <button class="cheat-btn" id="cheat-power"><span>POWER SCROLL</span><span>OFF</span></button>
+        <button class="cheat-btn" id="cheat-speed"><span>SPEED BOOST</span><span>OFF</span></button>
+      </div>
+      <div class="panel-title">CONTROLS <button id="btn-layout" style="float:right;padding:1px 6px;font-size:10px;">AZERTY</button></div>
+      <div class="key-list" id="key-list"></div>
+    </aside>
   </div>
 
-  <div id="controls-modal">
+  <!-- PLAYER NAME GATE -->
+  <div id="name-modal">
     <div class="modal-box">
-      <h2>CONTROLS</h2>
-      <ul>
-        <li><span>Move / Jump / Crouch</span><span><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd></span></li>
-        <li><span>Sword (B)</span><span><kbd>J</kbd> / <kbd>C</kbd></span></li>
-        <li><span>Shuriken (A)</span><span><kbd>K</kbd> / <kbd>X</kbd> / <kbd>Space</kbd></span></li>
-        <li><span>Start / Select</span><span><kbd>Enter</kbd> / <kbd>Shift</kbd></span></li>
-        <li><span>Pause / Save / Load</span><span><kbd>P</kbd> / <kbd>F5</kbd> / <kbd>F8</kbd></span></li>
-        <li><span>Gamepad</span><span>D-Pad + A / B / Start</span></li>
-      </ul>
-      <button id="btn-close-modal">Close</button>
+      <h2>ENTER NINJA NAME</h2>
+      <p>Saved locally for the arcade scoreboard.</p>
+      <input id="name-input" type="text" maxlength="12" placeholder="KAGE" autocomplete="off">
+      <button id="btn-name-ok">START MISSION</button>
     </div>
   </div>
 

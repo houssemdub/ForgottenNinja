@@ -3,76 +3,121 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ForgottenNinja</title>
+  <title>ForgottenNinja — Arcade Cabinet</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #080a0f;
+      --panel: #0f131d;
+      --border: #263147;
+      --accent: #f43f5e;
+      --amber: #f59e0b;
+      --cyan: #38bdf8;
+      --text: #e2e8f0;
+      --muted: #64748b;
+    }
     body {
-      background: radial-gradient(circle at 50% 20%, #151926 0%, #0b0d12 75%);
-      color: #e2e8f0;
-      font-family: system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 50% 15%, #161b2a 0%, var(--bg) 80%);
+      color: var(--text);
+      font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
       min-height: 100vh;
-      overflow: hidden;
+      padding: 14px;
       user-select: none;
     }
+    .arcade-layout {
+      display: grid;
+      grid-template-columns: 230px auto 240px;
+      gap: 14px;
+      align-items: start;
+      max-width: 1200px;
+    }
+    @media (max-width: 1040px) {
+      .arcade-layout { grid-template-columns: 1fr; justify-items: center; }
+    }
+    .side-panel {
+      background: var(--panel);
+      border: 2px solid var(--border);
+      box-shadow: inset 0 0 0 1px #06080d, 0 12px 32px rgba(0,0,0,0.65);
+      padding: 12px;
+      width: 100%;
+    }
+    .panel-title {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--amber);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 6px;
+      margin-bottom: 10px;
+      text-transform: uppercase;
+    }
+    .hud-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 12px;
+      font-size: 11px;
+    }
+    .hud-box {
+      background: #090c14;
+      border: 1px solid #1e293b;
+      padding: 6px;
+    }
+    .hud-label { color: var(--muted); font-size: 10px; }
+    .hud-val { color: var(--cyan); font-size: 13px; font-weight: 700; margin-top: 2px; }
+    .score-list {
+      list-style: none;
+      font-size: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .score-list li {
+      display: flex;
+      justify-content: space-between;
+      padding: 4px 6px;
+      background: #090c14;
+      border: 1px solid #1a2233;
+    }
+    .score-list li.me { border-color: var(--accent); color: #fff; }
+    .score-rank { color: var(--amber); margin-right: 6px; }
     #cabinet {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 12px;
-      padding: 18px 20px;
-      background: #10141e;
-      border: 1px solid #1e293b;
-      border-radius: 12px;
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(56, 189, 248, 0.08);
+      gap: 10px;
+      padding: 14px 16px;
+      background: var(--panel);
+      border: 2px solid var(--border);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
     }
     .header {
       width: 100%;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       font-size: 12px;
-      letter-spacing: 0.1em;
-      color: #94a3b8;
     }
     .title {
       font-weight: 800;
-      font-size: 14px;
+      font-size: 15px;
       color: #f8fafc;
       letter-spacing: 0.16em;
-      text-shadow: 0 0 12px rgba(244, 63, 94, 0.45);
+      text-shadow: 0 0 10px rgba(244, 63, 94, 0.55);
     }
-    .title span { color: #f43f5e; }
-    .badge-btn {
-      background: #172033;
-      color: #38bdf8;
-      border: 1px solid #26354d;
-      padding: 3px 10px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      cursor: pointer;
-    }
-    .badge-btn:hover { background: #1e293b; }
-    #fps {
-      font-variant-numeric: tabular-nums;
-      color: #64748b;
-      min-width: 54px;
-      text-align: right;
-    }
+    .title span { color: var(--accent); }
+    #fps { color: var(--muted); font-size: 11px; }
     #screen-wrap {
       position: relative;
       background: #000;
-      border: 2px solid #1e293b;
-      border-radius: 4px;
+      border: 3px solid #1e293b;
       overflow: hidden;
       line-height: 0;
-      box-shadow: inset 0 0 20px rgba(0,0,0,0.9), 0 0 28px rgba(15, 23, 42, 0.9);
+      box-shadow: inset 0 0 20px rgba(0,0,0,0.9);
     }
     canvas#screen {
       display: block;
@@ -85,31 +130,25 @@
       inset: 0;
       pointer-events: none;
       background:
-        repeating-linear-gradient(
-          to bottom,
-          rgba(0, 0, 0, 0) 0px,
-          rgba(0, 0, 0, 0) 2px,
-          rgba(0, 0, 0, 0.28) 2px,
-          rgba(0, 0, 0, 0.28) 4px
-        ),
-        radial-gradient(circle, rgba(0,0,0,0) 62%, rgba(0,0,0,0.45) 100%);
+        repeating-linear-gradient(to bottom, transparent 0px, transparent 2px, rgba(0,0,0,0.28) 2px, rgba(0,0,0,0.28) 4px),
+        radial-gradient(circle, transparent 62%, rgba(0,0,0,0.45) 100%);
     }
     #toast {
       position: absolute;
       bottom: 12px;
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(11, 13, 18, 0.88);
-      border: 1px solid #334155;
-      color: #f8fafc;
+      background: rgba(8, 10, 15, 0.92);
+      border: 1px solid var(--amber);
+      color: var(--amber);
       font-size: 11px;
       font-weight: 700;
       letter-spacing: 0.12em;
       padding: 4px 10px;
-      border-radius: 4px;
       opacity: 0;
-      transition: opacity 0.18s ease;
+      transition: opacity 0.15s ease;
       pointer-events: none;
+      z-index: 12;
     }
     #toast.show { opacity: 1; }
     #rom-drop {
@@ -120,27 +159,24 @@
       align-items: center;
       justify-content: center;
       gap: 12px;
-      background: rgba(11, 13, 18, 0.92);
-      color: #e2e8f0;
+      background: rgba(8, 10, 15, 0.94);
       text-align: center;
       padding: 24px;
       z-index: 15;
     }
     #rom-drop.open { display: flex; }
-    #rom-drop.drag { background: rgba(244, 63, 94, 0.14); border: 2px dashed #f43f5e; }
-    #rom-drop h2 { font-size: 15px; letter-spacing: 0.14em; color: #f8fafc; }
-    #rom-drop p { font-size: 12px; color: #94a3b8; max-width: 260px; line-height: 1.5; }
+    #rom-drop.drag { background: rgba(244, 63, 94, 0.16); border: 2px dashed var(--accent); }
+    #rom-drop h2 { font-size: 15px; letter-spacing: 0.14em; color: var(--amber); }
+    #rom-drop p { font-size: 11px; color: #94a3b8; max-width: 260px; line-height: 1.5; }
     #rom-drop label {
-      background: #f43f5e;
+      background: var(--accent);
       color: #fff;
       padding: 8px 16px;
-      border-radius: 6px;
       font-size: 12px;
       font-weight: 700;
       letter-spacing: 0.08em;
       cursor: pointer;
     }
-    #rom-drop label:hover { background: #e11d48; }
     #rom-file { display: none; }
     .toolbar {
       display: flex;
@@ -148,99 +184,154 @@
       gap: 6px;
       align-items: center;
       justify-content: center;
-      width: 100%;
     }
     button {
       background: #171e2e;
-      color: #e2e8f0;
-      border: 1px solid #293548;
-      padding: 6px 11px;
-      border-radius: 6px;
-      font-size: 12px;
-      font-weight: 500;
+      color: var(--text);
+      border: 1px solid #334155;
+      padding: 5px 10px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
       cursor: pointer;
-      transition: background 0.12s, border-color 0.12s;
     }
-    button:hover { background: #243047; border-color: #3b4d6b; }
-    input[type="range"] { width: 76px; accent-color: #f43f5e; cursor: pointer; }
-    #controls-modal {
+    button:hover { background: #243047; border-color: var(--cyan); }
+    button.active { background: #3b1322; border-color: var(--accent); color: #fff; }
+    input[type="range"] { width: 72px; accent-color: var(--accent); cursor: pointer; }
+    .cheat-list, .key-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .cheat-btn {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      padding: 6px 8px;
+      text-align: left;
+    }
+    .key-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      background: #090c14;
+      border: 1px solid #1e293b;
+      padding: 4px 8px;
+    }
+    .key-bind {
+      min-width: 64px;
+      text-align: center;
+      padding: 3px 6px;
+      font-size: 11px;
+      color: var(--cyan);
+    }
+    .key-bind.listening { border-color: var(--amber); color: var(--amber); }
+    #name-modal {
       display: none;
       position: fixed;
       inset: 0;
-      background: rgba(5, 7, 11, 0.8);
-      backdrop-filter: blur(4px);
+      background: rgba(5, 7, 11, 0.9);
       align-items: center;
       justify-content: center;
-      z-index: 20;
+      z-index: 30;
     }
-    #controls-modal.open { display: flex; }
+    #name-modal.open { display: flex; }
     .modal-box {
-      background: #111622;
-      border: 1px solid #334155;
-      border-radius: 10px;
-      padding: 20px 24px;
-      max-width: 370px;
+      background: var(--panel);
+      border: 2px solid var(--amber);
+      padding: 22px 24px;
+      max-width: 340px;
       width: 92%;
-      font-size: 13px;
-      line-height: 1.7;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.8);
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.85);
     }
-    .modal-box h2 { font-size: 15px; margin-bottom: 10px; color: #f8fafc; letter-spacing: 0.08em; }
-    .modal-box ul { list-style: none; margin-bottom: 14px; }
-    .modal-box li { display: flex; justify-content: space-between; border-bottom: 1px solid #1e293b; padding: 3px 0; }
-    .modal-box kbd {
-      background: #1e293b;
-      padding: 1px 6px;
-      border-radius: 4px;
-      border: 1px solid #334155;
-      font-family: ui-monospace, monospace;
-      font-size: 11px;
-      color: #38bdf8;
+    .modal-box h2 { font-size: 15px; color: var(--amber); letter-spacing: 0.14em; margin-bottom: 10px; }
+    .modal-box p { font-size: 11px; color: #94a3b8; margin-bottom: 14px; }
+    .modal-box input[type="text"] {
+      width: 100%;
+      background: #080a0f;
+      border: 2px solid var(--border);
+      color: #fff;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      text-align: center;
+      text-transform: uppercase;
+      padding: 8px;
+      margin-bottom: 12px;
+      outline: none;
     }
+    .modal-box input[type="text"]:focus { border-color: var(--cyan); }
+    .modal-box button { width: 100%; background: var(--accent); border-color: var(--accent); color: #fff; padding: 8px; font-size: 12px; }
   </style>
 </head>
 <body>
-  <div id="cabinet">
-    <div class="header">
-      <span class="title">FORGOTTEN<span>NINJA</span></span>
-      <button id="btn-layout" class="badge-btn" title="Toggle AZERTY / QWERTY">AZERTY: ZQSD</button>
-      <span id="fps">60 FPS</span>
-    </div>
-    <div id="screen-wrap" class="crt">
-      <canvas id="screen" width="256" height="240"></canvas>
-      <div id="toast"></div>
-      <div id="rom-drop">
-        <h2>INSERT ROM</h2>
-        <p>Drop a <code>.nes</code> file here or select it from your device. Runs 100% locally in-browser.</p>
-        <label for="rom-file">SELECT .NES FILE</label>
-        <input id="rom-file" type="file" accept=".nes">
+  <div class="arcade-layout">
+    <!-- LEFT: SCOREBOARD -->
+    <aside class="side-panel">
+      <div class="panel-title">NINJA STATUS</div>
+      <div class="hud-grid">
+        <div class="hud-box"><div class="hud-label">PLAYER</div><div class="hud-val" id="hud-name">---</div></div>
+        <div class="hud-box"><div class="hud-label">SCORE</div><div class="hud-val" id="hud-score">0</div></div>
+        <div class="hud-box"><div class="hud-label">LIVES</div><div class="hud-val" id="hud-lives">0</div></div>
+        <div class="hud-box"><div class="hud-label">STAGE</div><div class="hud-val" id="hud-stage">1</div></div>
       </div>
-    </div>
-    <div class="toolbar">
-      <button id="btn-pause">Pause</button>
-      <button id="btn-reset">Reset</button>
-      <button id="btn-save" title="Quick Save (F5)">Save</button>
-      <button id="btn-load" title="Quick Load (F8)">Load</button>
-      <button id="btn-scanlines">CRT: ON</button>
-      <button id="btn-fullscreen">Fullscreen</button>
-      <button id="btn-mute">Mute</button>
-      <input id="vol-slider" type="range" min="0" max="1" step="0.05" value="0.45" aria-label="Volume">
-      <button id="btn-controls">Controls</button>
-    </div>
+      <div class="panel-title">TOP SCORES</div>
+      <ul class="score-list" id="scoreboard"></ul>
+    </aside>
+
+    <!-- CENTER: ARCADE CABINET -->
+    <main id="cabinet">
+      <div class="header">
+        <span class="title">FORGOTTEN<span>NINJA</span></span>
+        <span id="fps">60 FPS</span>
+      </div>
+      <div id="screen-wrap" class="crt">
+        <canvas id="screen" width="256" height="240"></canvas>
+        <div id="toast"></div>
+        <div id="rom-drop">
+          <h2>INSERT ROM</h2>
+          <p>Drop a <code>.nes</code> file here or select it. Cached locally in IndexedDB for next visit.</p>
+          <label for="rom-file">SELECT .NES FILE</label>
+          <input id="rom-file" type="file" accept=".nes">
+        </div>
+      </div>
+      <div class="toolbar">
+        <button id="btn-pause">Pause</button>
+        <button id="btn-reset">Reset</button>
+        <button id="btn-save" title="Quick Save (F5)">Save</button>
+        <button id="btn-load" title="Quick Load (F8)">Load</button>
+        <button id="btn-scanlines">CRT: ON</button>
+        <button id="btn-fullscreen">Full</button>
+        <button id="btn-mute">Mute</button>
+        <input id="vol-slider" type="range" min="0" max="1" step="0.05" value="0.45" aria-label="Volume">
+        <button id="btn-clear-cache" title="Clear cached ROM">Eject</button>
+      </div>
+    </main>
+
+    <!-- RIGHT: CHEATS & KEYBOARD SETTINGS -->
+    <aside class="side-panel">
+      <div class="panel-title">CHEATS</div>
+      <div class="cheat-list">
+        <button class="cheat-btn" id="cheat-lives"><span>INF LIVES</span><span>OFF</span></button>
+        <button class="cheat-btn" id="cheat-power"><span>POWER SCROLL</span><span>OFF</span></button>
+        <button class="cheat-btn" id="cheat-speed"><span>SPEED BOOST</span><span>OFF</span></button>
+      </div>
+      <div class="panel-title">CONTROLS <button id="btn-layout" style="float:right;padding:1px 6px;font-size:10px;">AZERTY</button></div>
+      <div class="key-list" id="key-list"></div>
+    </aside>
   </div>
 
-  <div id="controls-modal">
+  <!-- PLAYER NAME GATE -->
+  <div id="name-modal">
     <div class="modal-box">
-      <h2>CONTROLS</h2>
-      <ul>
-        <li><span>Move / Jump / Crouch</span><span><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd></span></li>
-        <li><span>Sword (B)</span><span><kbd>J</kbd> / <kbd>C</kbd></span></li>
-        <li><span>Shuriken (A)</span><span><kbd>K</kbd> / <kbd>X</kbd> / <kbd>Space</kbd></span></li>
-        <li><span>Start / Select</span><span><kbd>Enter</kbd> / <kbd>Shift</kbd></span></li>
-        <li><span>Pause / Save / Load</span><span><kbd>P</kbd> / <kbd>F5</kbd> / <kbd>F8</kbd></span></li>
-        <li><span>Gamepad</span><span>D-Pad + A / B / Start</span></li>
-      </ul>
-      <button id="btn-close-modal">Close</button>
+      <h2>ENTER NINJA NAME</h2>
+      <p>Saved locally for the arcade scoreboard.</p>
+      <input id="name-input" type="text" maxlength="12" placeholder="KAGE" autocomplete="off">
+      <button id="btn-name-ok">START MISSION</button>
     </div>
   </div>
 
@@ -1136,6 +1227,33 @@ class Input {
     this.state = 0;
   }
 
+  loadCustomMap(map, layout) {
+    if (layout && PRESETS[layout]) this.layout = layout;
+    if (map && typeof map === "object") this.keyMap = { ...map };
+    this.state = 0;
+  }
+
+  bindKey(btn, rawKey) {
+    const k = rawKey.toLowerCase();
+    // Remove previous primary key for this button (keep arrow keys intact)
+    for (const [key, val] of Object.entries(this.keyMap)) {
+      if (val === btn && !key.startsWith("arrow")) {
+        delete this.keyMap[key];
+      }
+    }
+    this.keyMap[k] = btn;
+    this.state = 0;
+  }
+
+  getKeyForButton(btn) {
+    for (const [key, val] of Object.entries(this.keyMap)) {
+      if (val === btn && !key.startsWith("arrow")) {
+        return key === " " ? "SPACE" : key.toUpperCase();
+      }
+    }
+    return "---";
+  }
+
   attach() {
     window.addEventListener("keydown", this._onKeyDown);
     window.addEventListener("keyup", this._onKeyUp);
@@ -1580,6 +1698,142 @@ function applyRebrand(prgRom) {
 }
 
 
+// === src/cheats/cheats.js ===
+// RAM-Freeze Cheats & Live HUD Reader for ForgottenNinja
+class Cheats {
+  constructor() {
+    this.infiniteLives = false;
+    this.powerScroll = false;
+    this.speedBoost = false;
+  }
+
+  apply(cpu) {
+    if (!cpu) return;
+    if (this.infiniteLives && cpu.ram[0x36] < 3) {
+      cpu.ram[0x36] = 3;
+    }
+    if (this.powerScroll) {
+      // Keep crystal/scroll power-up active
+      cpu.ram[0x39] |= 0x10;
+    }
+    if (this.speedBoost) {
+      cpu.ram[0x27] = Math.max(cpu.ram[0x27], 2);
+    }
+  }
+
+  readHud(cpu, ppu) {
+    if (!cpu || !ppu) return { score: 0, lives: 0, stage: 1 };
+    // Read P1 score from NT0 Row 3 (cols 2..10)
+    let digits = "";
+    for (let c = 2; c <= 10; c++) {
+      const ch = ppu.vram[3 * 32 + c];
+      if (ch >= 0x30 && ch <= 0x39) digits += String.fromCharCode(ch);
+    }
+    const score = digits.length ? parseInt(digits, 10) : 0;
+    const lives = cpu.ram[0x36] || 0;
+    const stage = (cpu.ram[0x2D] || 0) + 1;
+    return { score, lives, stage };
+  }
+}
+
+
+// === src/storage/storage.js ===
+// Persistent Storage Cache (IndexedDB for ROM + localStorage for Name, Scoreboard, Keybindings)
+
+const DB_NAME = "ForgottenNinjaDB";
+const STORE_NAME = "roms";
+const KEY_NAME = "fn_player_name";
+const KEY_SCORES = "fn_scoreboard";
+const KEY_KEYS = "fn_keybindings";
+const KEY_LAYOUT = "fn_layout";
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") return reject(new Error("No IndexedDB"));
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(STORE_NAME)) {
+        req.result.createObjectStore(STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function cacheRom(bytes) {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).put(bytes, "last_rom");
+    await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = rej; });
+  } catch { /* ignore in restricted contexts */ }
+}
+
+export async function loadCachedRom() {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, "readonly");
+    const req = tx.objectStore(STORE_NAME).get("last_rom");
+    return await new Promise((res, rej) => { req.onsuccess = () => res(req.result || null); req.onerror = rej; });
+  } catch {
+    return null;
+  }
+}
+
+export async function clearCachedRom() {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).delete("last_rom");
+  } catch { /* ignore */ }
+}
+function getPlayerName() {
+  try { return localStorage.getItem(KEY_NAME) || ""; } catch { return ""; }
+}
+function setPlayerName(name) {
+  try { localStorage.setItem(KEY_NAME, name.trim().slice(0, 12).toUpperCase()); } catch { /* ignore */ }
+}
+function getScoreboard() {
+  try {
+    const raw = localStorage.getItem(KEY_SCORES);
+    return raw ? JSON.parse(raw) : [];
+  } catch { return []; }
+}
+function recordScore(name, score, stage) {
+  if (!name || score <= 0) return getScoreboard();
+  const list = getScoreboard();
+  const existing = list.find((e) => e.name === name);
+  if (existing) {
+    if (score > existing.score) {
+      existing.score = score;
+      existing.stage = stage;
+    }
+  } else {
+    list.push({ name, score, stage });
+  }
+  list.sort((a, b) => b.score - a.score);
+  const top = list.slice(0, 10);
+  try { localStorage.setItem(KEY_SCORES, JSON.stringify(top)); } catch { /* ignore */ }
+  return top;
+}
+function getSavedKeybindings() {
+  try {
+    const raw = localStorage.getItem(KEY_KEYS);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+function saveKeybindings(map, layout) {
+  try {
+    localStorage.setItem(KEY_KEYS, JSON.stringify(map));
+    localStorage.setItem(KEY_LAYOUT, layout);
+  } catch { /* ignore */ }
+}
+function getSavedLayout() {
+  try { return localStorage.getItem(KEY_LAYOUT) || "AZERTY"; } catch { return "AZERTY"; }
+}
+
+
 // === src/main.js ===
 
 
@@ -1589,39 +1843,37 @@ function applyRebrand(prgRom) {
 
 
 
+
+import {
+  cacheRom, loadCachedRom, clearCachedRom,
+  getPlayerName, setPlayerName,
+  getScoreboard, recordScore,
+  getSavedKeybindings, saveKeybindings, getSavedLayout,
+} from "./storage/storage.js";
+
 let ppu = null;
 const apu = new APU();
 const input = new Input();
+const cheats = new Cheats();
 let cpu = null;
 let romLoaded = false;
+let playerName = getPlayerName();
+let paused = false;
+let frames = 0;
+let lastFpsTime = performance.now();
+let saveSlot = null;
+let lastRecordedScore = 0;
 
-function bootRom(prg, chr, usePrecompiled) {
-  applyRebrand(prg);
-  ppu = new PPU(chr);
-  cpu = new CPU(prg, ppu, apu, input);
-  if (usePrecompiled) registerSubroutines(cpu);
-  else liftRom(prg, cpu);
-  ppu.reset();
-  cpu.reset();
-  romLoaded = true;
-  document.getElementById("rom-drop")?.classList.remove("open");
-}
-
-if (typeof PRG_ROM !== "undefined" && PRG_ROM) {
-  bootRom(PRG_ROM, CHR_ROM, true);
-} else {
-  document.getElementById("rom-drop")?.classList.add("open");
-}
+// Restore saved keybindings
+const savedLayout = getSavedLayout();
+const savedKeys = getSavedKeybindings();
+if (savedKeys) input.loadCustomMap(savedKeys, savedLayout);
+else input.setLayout(savedLayout);
 
 const canvas = document.getElementById("screen");
 const ctx = canvas.getContext("2d", { alpha: false });
 const imgData = ctx.createImageData(256, 240);
 const imgU32 = new Uint32Array(imgData.data.buffer);
-
-let paused = false;
-let frames = 0;
-let lastFpsTime = performance.now();
-let saveSlot = null;
 
 const fpsEl = document.getElementById("fps");
 const screenWrap = document.getElementById("screen-wrap");
@@ -1635,13 +1887,152 @@ function showToast(msg) {
   showToast._t = setTimeout(() => toastEl.classList.remove("show"), 1400);
 }
 
-function resetGame() {
-  if (!romLoaded) return;
-  ppu.reset();
-  cpu.reset();
-  showToast("RESET");
+function renderScoreboard(list) {
+  const ul = document.getElementById("scoreboard");
+  if (!ul) return;
+  const rows = list || getScoreboard();
+  if (!rows.length) {
+    ul.innerHTML = `<li><span>NO SCORES YET</span><span>0</span></li>`;
+    return;
+  }
+  ul.innerHTML = rows
+    .map((r, i) => `<li class="${r.name === playerName ? "me" : ""}"><span><span class="score-rank">#${i + 1}</span>${r.name}</span><span>${r.score}</span></li>`)
+    .join("");
 }
 
+function bootRom(prg, chr, usePrecompiled) {
+  applyRebrand(prg);
+  ppu = new PPU(chr);
+  cpu = new CPU(prg, ppu, apu, input);
+  if (usePrecompiled) registerSubroutines(cpu);
+  else liftRom(prg, cpu);
+  ppu.reset();
+  cpu.reset();
+  romLoaded = true;
+  document.getElementById("rom-drop")?.classList.remove("open");
+}
+
+async function initBoot() {
+  if (typeof PRG_ROM !== "undefined" && PRG_ROM) {
+    bootRom(PRG_ROM, CHR_ROM, true);
+    return;
+  }
+  const cached = await loadCachedRom();
+  if (cached && cached.length >= 16 + 32768) {
+    const prgSize = cached[4] * 16384;
+    const chrSize = cached[5] * 8192;
+    const prg = cached.slice(16, 16 + prgSize);
+    const chr = chrSize > 0 ? cached.slice(16 + prgSize, 16 + prgSize + chrSize) : new Uint8Array(8192);
+    bootRom(prg, chr, false);
+    showToast("CACHED ROM LOADED");
+  } else {
+    document.getElementById("rom-drop")?.classList.add("open");
+  }
+}
+
+// Player Name Gate
+const nameModal = document.getElementById("name-modal");
+const nameInput = document.getElementById("name-input");
+function applyPlayerName(n) {
+  playerName = (n || "KAGE").trim().slice(0, 12).toUpperCase() || "KAGE";
+  setPlayerName(playerName);
+  const el = document.getElementById("hud-name");
+  if (el) el.textContent = playerName;
+  renderScoreboard();
+}
+
+if (!playerName) {
+  nameModal?.classList.add("open");
+  nameInput?.focus();
+} else {
+  applyPlayerName(playerName);
+}
+
+document.getElementById("btn-name-ok")?.addEventListener("click", () => {
+  applyPlayerName(nameInput?.value);
+  nameModal?.classList.remove("open");
+  apu.initAudio();
+});
+nameInput?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    applyPlayerName(nameInput.value);
+    nameModal?.classList.remove("open");
+    apu.initAudio();
+  }
+});
+
+// Keybindings UI
+const KEY_LABELS = [
+  [BUTTON.UP, "UP / JUMP"],
+  [BUTTON.DOWN, "CROUCH"],
+  [BUTTON.LEFT, "LEFT"],
+  [BUTTON.RIGHT, "RIGHT"],
+  [BUTTON.B, "SWORD (B)"],
+  [BUTTON.A, "SHURIKEN (A)"],
+  [BUTTON.START, "START"],
+  [BUTTON.SELECT, "SELECT"],
+];
+
+let listeningBtn = null;
+function renderKeyList() {
+  const listEl = document.getElementById("key-list");
+  const layoutBtn = document.getElementById("btn-layout");
+  if (layoutBtn) layoutBtn.textContent = input.layout;
+  if (!listEl) return;
+  listEl.innerHTML = "";
+  for (const [btn, label] of KEY_LABELS) {
+    const row = document.createElement("div");
+    row.className = "key-row";
+    const span = document.createElement("span");
+    span.textContent = label;
+    const b = document.createElement("button");
+    b.className = "key-bind" + (listeningBtn === btn ? " listening" : "");
+    b.textContent = listeningBtn === btn ? "PRESS..." : input.getKeyForButton(btn);
+    b.addEventListener("click", () => {
+      listeningBtn = btn;
+      renderKeyList();
+    });
+    row.append(span, b);
+    listEl.appendChild(row);
+  }
+}
+
+window.addEventListener("keydown", (e) => {
+  if (listeningBtn !== null) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    input.bindKey(listeningBtn, e.key);
+    saveKeybindings(input.keyMap, input.layout);
+    listeningBtn = null;
+    renderKeyList();
+    showToast("KEY BOUND");
+  }
+}, true);
+
+document.getElementById("btn-layout")?.addEventListener("click", () => {
+  const next = input.layout === "AZERTY" ? "QWERTY" : "AZERTY";
+  input.setLayout(next);
+  saveKeybindings(input.keyMap, input.layout);
+  renderKeyList();
+  showToast(`LAYOUT: ${next}`);
+});
+renderKeyList();
+
+// Cheats UI
+function bindCheat(id, prop, label) {
+  const el = document.getElementById(id);
+  el?.addEventListener("click", () => {
+    cheats[prop] = !cheats[prop];
+    el.classList.toggle("active", cheats[prop]);
+    el.lastElementChild.textContent = cheats[prop] ? "ON" : "OFF";
+    showToast(`${label}: ${cheats[prop] ? "ON" : "OFF"}`);
+  });
+}
+bindCheat("cheat-lives", "infiniteLives", "INF LIVES");
+bindCheat("cheat-power", "powerScroll", "POWER SCROLL");
+bindCheat("cheat-speed", "speedBoost", "SPEED BOOST");
+
+// ROM Drop / File Picker
 async function handleRomFile(file) {
   if (!file) return;
   const buf = new Uint8Array(await file.arrayBuffer());
@@ -1649,13 +2040,14 @@ async function handleRomFile(file) {
     showToast("INVALID .NES ROM");
     return;
   }
+  await cacheRom(buf);
   const prgSize = buf[4] * 16384;
   const chrSize = buf[5] * 8192;
   const prg = buf.slice(16, 16 + prgSize);
   const chr = chrSize > 0 ? buf.slice(16 + prgSize, 16 + prgSize + chrSize) : new Uint8Array(8192);
   bootRom(prg, chr, false);
   apu.initAudio();
-  showToast("ROM LOADED");
+  showToast("ROM CACHED & LOADED");
 }
 
 const dropEl = document.getElementById("rom-drop");
@@ -1671,7 +2063,24 @@ if (dropEl) {
   });
 }
 
+document.getElementById("btn-clear-cache")?.addEventListener("click", async () => {
+  await clearCachedRom();
+  if (typeof PRG_ROM === "undefined" || !PRG_ROM) {
+    romLoaded = false;
+    document.getElementById("rom-drop")?.classList.add("open");
+  }
+  showToast("ROM EJECTED");
+});
+
+function resetGame() {
+  if (!romLoaded) return;
+  ppu.reset();
+  cpu.reset();
+  showToast("RESET");
+}
+
 function saveState() {
+  if (!romLoaded) return;
   saveSlot = {
     cpu: { a: cpu.a, x: cpu.x, y: cpu.y, sp: cpu.sp, pc: cpu.pc, p: cpu.p, cycles: cpu.cycles },
     ram: cpu.ram.slice(),
@@ -1689,10 +2098,7 @@ function saveState() {
 }
 
 function loadState() {
-  if (!saveSlot) {
-    showToast("NO SAVED STATE");
-    return;
-  }
+  if (!saveSlot || !romLoaded) { showToast("NO SAVED STATE"); return; }
   Object.assign(cpu, saveSlot.cpu);
   cpu.ram.set(saveSlot.ram);
   Object.assign(ppu, saveSlot.ppu);
@@ -1702,21 +2108,19 @@ function loadState() {
   showToast("STATE LOADED");
 }
 
-// Crisp integer scaling
 function fitScale() {
-  const maxW = window.innerWidth - 64;
-  const maxH = window.innerHeight - 170;
-  const scale = Math.max(1, Math.min(3, Math.floor(Math.min(maxW / 256, maxH / 240))));
+  const maxW = Math.min(512, window.innerWidth - 48);
+  const maxH = window.innerHeight - 160;
+  const scale = Math.max(1, Math.min(2, Math.floor(Math.min(maxW / 256, maxH / 240))));
   canvas.style.width = `${256 * scale}px`;
   canvas.style.height = `${240 * scale}px`;
 }
 window.addEventListener("resize", fitScale);
 fitScale();
 
-resetGame();
+initBoot();
 input.attach();
 
-// Unlock Web Audio on first user gesture
 const unlockAudio = () => {
   apu.initAudio();
   window.removeEventListener("keydown", unlockAudio);
@@ -1725,8 +2129,8 @@ const unlockAudio = () => {
 window.addEventListener("keydown", unlockAudio);
 window.addEventListener("pointerdown", unlockAudio);
 
-// Global hotkeys (Pause, Save/Load State)
 window.addEventListener("keydown", (e) => {
+  if (nameModal?.classList.contains("open") || listeningBtn !== null) return;
   if (e.key === "F5") { e.preventDefault(); saveState(); }
   else if (e.key === "F8") { e.preventDefault(); loadState(); }
   else if (e.key.toLowerCase() === "p") {
@@ -1737,59 +2141,37 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-// UI Controls
 document.getElementById("btn-pause")?.addEventListener("click", (e) => {
   paused = !paused;
   e.target.textContent = paused ? "Resume" : "Pause";
 });
-
 document.getElementById("btn-reset")?.addEventListener("click", resetGame);
 document.getElementById("btn-save")?.addEventListener("click", saveState);
 document.getElementById("btn-load")?.addEventListener("click", loadState);
-
 document.getElementById("btn-scanlines")?.addEventListener("click", (e) => {
   const on = screenWrap.classList.toggle("crt");
   e.target.textContent = on ? "CRT: ON" : "CRT: OFF";
 });
-
-document.getElementById("btn-layout")?.addEventListener("click", (e) => {
-  const next = input.layout === "AZERTY" ? "QWERTY" : "AZERTY";
-  input.setLayout(next);
-  e.target.textContent = next === "AZERTY" ? "AZERTY: ZQSD" : "QWERTY: WASD";
-  showToast(`LAYOUT: ${next}`);
-});
-
 document.getElementById("btn-fullscreen")?.addEventListener("click", () => {
   const cab = document.getElementById("cabinet");
   if (!document.fullscreenElement) cab.requestFullscreen?.();
   else document.exitFullscreen?.();
 });
-
 document.getElementById("btn-mute")?.addEventListener("click", (e) => {
   apu.setMuted(!apu.muted);
   e.target.textContent = apu.muted ? "Unmute" : "Mute";
 });
-
 document.getElementById("vol-slider")?.addEventListener("input", (e) => {
   apu.setVolume(parseFloat(e.target.value));
 });
 
-const modal = document.getElementById("controls-modal");
-document.getElementById("btn-controls")?.addEventListener("click", () => {
-  modal.classList.toggle("open");
-});
-document.getElementById("btn-close-modal")?.addEventListener("click", () => {
-  modal.classList.remove("open");
-});
-
-// 60.0988 Hz NTSC pacing
 const FRAME_MS = 1000 / 60.0988;
 let lastTime = performance.now();
 let acc = 0;
 
 function loop(now) {
   requestAnimationFrame(loop);
-  if (paused || !romLoaded) {
+  if (paused || !romLoaded || nameModal?.classList.contains("open")) {
     lastTime = now;
     return;
   }
@@ -1799,6 +2181,7 @@ function loop(now) {
   let stepped = false;
   while (acc >= FRAME_MS) {
     acc -= FRAME_MS;
+    cheats.apply(cpu);
     cpu.stepFrame();
     stepped = true;
   }
@@ -1811,6 +2194,14 @@ function loop(now) {
   frames++;
   if (now - lastFpsTime >= 1000) {
     if (fpsEl) fpsEl.textContent = `${frames} FPS`;
+    const hud = cheats.readHud(cpu, ppu);
+    document.getElementById("hud-score").textContent = hud.score;
+    document.getElementById("hud-lives").textContent = hud.lives;
+    document.getElementById("hud-stage").textContent = hud.stage;
+    if (hud.score > lastRecordedScore && playerName) {
+      lastRecordedScore = hud.score;
+      renderScoreboard(recordScore(playerName, hud.score, hud.stage));
+    }
     frames = 0;
     lastFpsTime = now;
   }

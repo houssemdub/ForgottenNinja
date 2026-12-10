@@ -13,6 +13,8 @@ const modules = [
   "src/cpu/cpu.js",
   "src/cpu/lifter.js",
   "src/rebrand/rebrand.js",
+  "src/cheats/cheats.js",
+  "src/storage/storage.js",
   "src/main.js",
 ];
 
